@@ -17,6 +17,7 @@ enum Theme {
     // AppKit-side (text fields, caret) equivalents.
     static let nsInk = nsDyn(0x171717, 0xEDEDED)
     static let nsInkMute = nsDyn(0x666666, 0xA1A1A1)
+    static let nsInkFaint = nsDyn(0xA1A1A1, 0x6E6E6E)
     static let nsAccent = nsDyn(0x0070F3, 0x0070F3)
     static func nsSans(_ size: CGFloat) -> NSFont { NSFont(name: "Geist", size: size) ?? .systemFont(ofSize: size) }
 
@@ -47,6 +48,24 @@ enum Theme {
     static let rowHeight: CGFloat = 32
 
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Motion tokens (docs/product/interaction-system.md §2, Paper board O). Durations in seconds.
+    /// Reduce Motion: springs and `move` become a linear `base` crossfade; callers drop offset/scale when `reduced`.
+    enum Motion {
+        static let instant = 0.0, quick = 0.08, base = 0.12, move = 0.18, settle = 0.28, scene = 0.32
+        static var reduced: Bool { Theme.reduceMotion }
+
+        static func enter(_ d: Double) -> Animation { .timingCurve(0.16, 1, 0.3, 1, duration: d) }
+        static func exit(_ d: Double) -> Animation { .timingCurve(0.7, 0, 0.84, 0, duration: d) }
+        static func move(_ d: Double) -> Animation { reduced ? .linear(duration: base) : .timingCurve(0.65, 0, 0.35, 1, duration: d) }
+        /// All layout; interruptible.
+        static var glide: Animation { reduced ? .linear(duration: base) : .spring(response: 0.3, dampingFraction: 1) }
+        /// Only the completion circle and the Today dot.
+        static var snap: Animation { reduced ? .linear(duration: base) : .spring(response: 0.25, dampingFraction: 0.6) }
+
+        static let nsEnter = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
+        static let nsExit = CAMediaTimingFunction(controlPoints: 0.7, 0, 0.84, 0)
+    }
 }
 
 /// Inline keycap: Geist Sans 12, 20 high, 22+ wide, surface-sunk + 1px hairline.
