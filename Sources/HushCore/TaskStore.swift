@@ -166,6 +166,26 @@ public final class TaskStore: Sendable {
         }
     }
 
+    /// Page ⌥↵: `titles` become `parent`'s last children and its note becomes `note`, as one undo step.
+    @discardableResult
+    public func extract(_ titles: [String], into parent: TaskID, note: String) throws -> [TaskItem] {
+        let titles = try titles.map(Self.normalizedTitle), note = try Self.checkedNote(note)
+        let ts = now().timeIntervalSince1970
+        return try record { db in
+            try db.requireOpen(parent.raw)
+            try db.execute(sql: "UPDATE task SET note = ? WHERE id = ?", arguments: [note, parent.raw])
+            var sibs = try db.openChildren(of: parent.raw)
+            var ids: [Int64] = []
+            for t in titles {
+                try db.execute(sql: "INSERT INTO task (parentId, position, title, note, createdAt) VALUES (?, ?, ?, '', ?)",
+                               arguments: [parent.raw, sibs.count, t, ts])
+                sibs.append(db.lastInsertedRowID); ids.append(db.lastInsertedRowID)
+            }
+            try db.setOrder(parent: parent.raw, ids: sibs)
+            return try ids.map { try db.task($0) }
+        }
+    }
+
     /// Move under `newParent` (nil = top level) at `index` among open siblings (nil/too large = end).
     public func move(_ id: TaskID, newParent: TaskID?, index: Int? = nil) throws {
         try record { db in

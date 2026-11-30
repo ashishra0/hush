@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [self] in openFromEnvironment() }
     }
 
-    /// Test hook: `HUSH_OPEN=outline,settings,history,closure,capture,popover[,reflection,focus,shortcuts]`
+    /// Test hook: `HUSH_OPEN=outline,settings,history,closure,capture,popover[,reflection,focus,page,shortcuts]`
     /// (HUSH_OPEN_OUTLINE=1 still works). Light/dark: launch with `-appearance light|dark` (argument domain, not persisted).
     private func openFromEnvironment() {
         let env = ProcessInfo.processInfo.environment
@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "closure": openClosure()
             case "capture": capture.show()
             case "reflection": ReflectionWindowController.shared.show(store: store)
-            case "focus", "shortcuts": outline.showDebug(t)
+            case "focus", "page", "shortcuts": outline.showDebug(t)
             case "popover": togglePopover()
             default: NSLog("Hush: HUSH_OPEN token not available: \(t)")
             }

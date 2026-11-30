@@ -84,13 +84,40 @@ struct OutlineView: View {
     private var column: some View {
         let rows = model.displayRows
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(model.title).font(.geist(size: 36, weight: .semibold)).tracking(-0.7)
-                    .foregroundStyle(Theme.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                Text("\(model.openCount) open").font(Theme.captionFont).foregroundStyle(Theme.inkFaint)
+            if let page = model.pageID, !model.isFinding {
+                // Page: the whole title wraps (sentence-long ideas step down to 28pt), the count moves to Steps.
+                let long = model.title.count > 48
+                Text(model.title).font(.geist(size: long ? 28 : 36, weight: .semibold)).tracking(long ? -0.5 : -0.7)
+                    .lineSpacing(long ? 2 : 0)
+                    .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 32).padding(.trailing, Theme.s2).padding(.top, 45).padding(.bottom, 20)
+                ZStack(alignment: .topLeading) {
+                    if model.noteText.isEmpty {
+                        Text("Write anything. ⌥↵ turns a line into a step.")
+                            .font(.geist(size: 15)).foregroundStyle(Theme.inkFaint).allowsHitTesting(false)
+                    }
+                    NoteEditor(model: model, text: model.noteText, tick: model.noteSyncTick)
+                }
+                .padding(.leading, 32).padding(.trailing, Theme.s2)
+                .id(page)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Steps").fontWeight(.medium).foregroundStyle(Theme.inkMute)
+                    Spacer()
+                    if model.openCount > 0 { Text("\(model.openCount) open").foregroundStyle(Theme.inkFaint) }
+                }
+                .font(Theme.captionFont)
+                .padding(.top, 36).padding(.bottom, 8)
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
+                .padding(.leading, 32).padding(.trailing, Theme.s2).padding(.bottom, Theme.s2)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.title).font(.geist(size: 36, weight: .semibold)).tracking(-0.7)
+                        .foregroundStyle(Theme.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Text("\(model.openCount) open").font(Theme.captionFont).foregroundStyle(Theme.inkFaint)
+                }
+                .padding(.leading, 32).padding(.trailing, Theme.s2).padding(.top, 45).padding(.bottom, 25)
             }
-            .padding(.leading, 32).padding(.trailing, Theme.s2).padding(.top, 45).padding(.bottom, 25)
 
             VStack(spacing: 0) {
                 ForEach(rows) { d in
@@ -113,7 +140,7 @@ struct OutlineView: View {
                 Text("No open tasks match “\(model.findQuery)”.")
                     .font(Theme.bodyFont).foregroundStyle(Theme.inkFaint)
                     .padding(.horizontal, Theme.s2).padding(.top, Theme.s3)
-            } else if !model.isFinding && model.openCount == 0 && model.draft == nil {
+            } else if !model.isFinding && model.openCount == 0 && model.draft == nil && model.pageID == nil {
                 EmptyState(name: model.title).id(model.zoomPath)
             }
             Color.clear.frame(height: 64)
@@ -143,8 +170,10 @@ struct OutlineView: View {
     private var hintBar: some View {
         let items: [(String, String)] = model.focus != nil
             ? [("⌘↵", "Done, show next"), ("↓", "Skip for now"), ("esc", "Back to outline")]
+            : model.noteFocused
+            ? [("⌥↵", "Make step"), ("⇥", "Jump to steps"), ("⌘↵", "Complete"), ("⌘[", "Back"), ("⌘/", "All shortcuts")]
             : [("⇥", "Indent"), ("⇧⇥", "Outdent"), ("⌘↵", "Complete"), ("⌘.", "Collapse"),
-               ("⌥⌘↑↓", "Move"), ("⌘]", "Zoom in"), ("⌘/", "All shortcuts")]
+               ("⌥⌘↑↓", "Move"), model.zoomRoot == nil ? ("⌘]", "Open page") : ("⌘[", "Back"), ("⌘/", "All shortcuts")]
         return HStack(spacing: 22) {
             Spacer()
             ForEach(items, id: \.0) { key, label in
@@ -347,6 +376,24 @@ struct RowView: View {
                 .shadow(color: .black.opacity(lifted ? 0.18 : 0), radius: 12, y: 6)   // shadow on the shape only, never the text
         }
         .overlay(RoundedRectangle(cornerRadius: Theme.rRow).strokeBorder(lifted ? Theme.hairline : .clear, lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            if let t = row.task, !t.isInbox, interactive, hover, model.drag == nil, !editingMe {
+                Button { model.zoomIn(t.id) } label: {
+                    HStack(spacing: 4) {
+                        Text("Open").font(Theme.captionFont)
+                        Image(systemName: "arrow.up.right").font(.geist(size: 9, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.inkMute)
+                    .padding(.horizontal, 6).frame(height: 22)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.rKeycap))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.rKeycap).strokeBorder(Theme.hairline, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 5).padding(.trailing, 8 + 16 + 6)   // left of the drag handle
+                .accessibilityLabel("Open \(t.title) as a page")
+            }
+        }
     }
 
     private var a11yLabel: String {
@@ -432,7 +479,7 @@ struct RowView: View {
             let a = anim ?? RowAnim()
             let dimmed = row.findState == .ancestor
             ZStack(alignment: .leading) {
-                text(title).foregroundStyle(dimmed ? Theme.inkFaint : Theme.ink).opacity(1 - a.fade)
+                (text(title) + noteGlyph).foregroundStyle(dimmed ? Theme.inkFaint : Theme.ink).opacity(1 - a.fade)
                 if a.fade > 0 { text(title).foregroundStyle(Theme.inkFaint).opacity(a.fade) }
             }
             .font(Theme.rowFont)
@@ -449,6 +496,12 @@ struct RowView: View {
                 }
             }
         }
+    }
+
+    /// Faint lines after the title when the task has a note (never a preview).
+    private var noteGlyph: Text {
+        guard anim == nil, row.task?.note.isEmpty == false else { return Text("") }
+        return Text("  ") + Text(Image(systemName: "text.alignleft")).font(.geist(size: 10)).foregroundColor(Theme.inkFaint)
     }
 
     /// Match substring in bold while finding.
@@ -475,7 +528,7 @@ struct AddRow: View {
             HStack(spacing: 8) {
                 Color.clear.frame(width: 16)
                 DashedCircle().frame(width: 16)
-                Text("New task").font(Theme.rowFont).foregroundStyle(Theme.inkFaint.opacity(hover ? 1 : 0.8))
+                Text(model.pageID == nil ? "New task" : "New step").font(Theme.rowFont).foregroundStyle(Theme.inkFaint.opacity(hover ? 1 : 0.8))
                 Spacer()
             }
             .padding(.horizontal, 8).frame(height: Theme.rowHeight)
@@ -663,7 +716,9 @@ struct ShortcutsSheet: View {
                       ("⌥↵", "Save and keep open"), ("esc", "Dismiss")]),
          ("Outline", [("↑ ↓", "Select"), ("↵", "New task below"), ("⇥ / ⇧⇥", "Indent / outdent"), ("⌘↵", "Complete"),
                       ("⌘.", "Collapse"), ("⌘→", "Expand"), ("⌥⌘↑ ↓", "Move"), ("⌘⌫", "Delete"),
-                      ("⌘] / ⌘[", "Zoom in / out"), ("⌘Z / ⇧⌘Z", "Undo / redo")]),
+                      ("⌘] / ⌘[", "Open page / back"), ("⌘Z / ⇧⌘Z", "Undo / redo")]),
+         ("Page", [("↑", "From the first step into the note"), ("⌥↵", "Turn the line into a step"),
+                   ("⇥ / esc", "Back to the steps"), ("⌘↵", "Complete the page")]),
          ("Views", [("⌘F", "Find"), ("⌘Y", "History"), ("⌘D", "Today"), ("⌘⇧F", "Focus"), ("⌘/", "This sheet")])]
     }
 
@@ -797,5 +852,90 @@ struct EditField: NSViewRepresentable {
             }
             return true
         }
+    }
+}
+
+// MARK: Page note editor
+
+/// Plain-text, self-sizing note editor for the zoomed task. The model owns saving; the view only
+/// takes the store's text when `tick` moves (page change, undo), never while the user types.
+struct NoteEditor: NSViewRepresentable {
+    let model: OutlineModel
+    let text: String   // read so SwiftUI re-measures as the note grows
+    let tick: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    func makeNSView(context: Context) -> NoteTextView {
+        let v = NoteTextView()
+        v.isRichText = false
+        v.allowsUndo = true
+        v.drawsBackground = false
+        v.isAutomaticQuoteSubstitutionEnabled = false
+        v.textContainerInset = .zero
+        v.textContainer?.lineFragmentPadding = 0
+        v.textContainer?.widthTracksTextView = true
+        let para = NSMutableParagraphStyle(); para.lineSpacing = 5
+        v.defaultParagraphStyle = para
+        v.typingAttributes = [.font: Theme.nsSans(15), .foregroundColor: Theme.nsInkMute, .paragraphStyle: para]
+        v.insertionPointColor = Theme.nsAccent
+        v.string = model.noteText
+        v.delegate = context.coordinator
+        context.coordinator.tick = tick
+        v.onFocus = { [weak model] f in model?.noteFocused = f; if !f { model?.flushNote() } }
+        model.noteView = v
+        if model.wantsNoteFocus {
+            model.wantsNoteFocus = false
+            DispatchQueue.main.async { v.window?.makeFirstResponder(v) }
+        }
+        return v
+    }
+
+    func updateNSView(_ v: NoteTextView, context: Context) {
+        model.noteView = v
+        guard context.coordinator.tick != tick else { return }
+        context.coordinator.tick = tick
+        v.string = model.noteText
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView v: NoteTextView, context: Context) -> CGSize? {
+        let w = proposal.width ?? 600
+        guard w.isFinite, w > 0, let tc = v.textContainer, let lm = v.layoutManager else { return nil }
+        tc.containerSize = NSSize(width: w, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        return CGSize(width: w, height: max(24, ceil(lm.usedRect(for: tc).height)))
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        let model: OutlineModel
+        var tick = 0
+        init(model: OutlineModel) { self.model = model }
+
+        func textDidChange(_ n: Notification) {
+            if let v = n.object as? NSTextView { model.noteChanged(v.string) }
+        }
+        /// Notes are capped by the store (10,000 characters); refuse typing past it instead of failing the save.
+        func textView(_ v: NSTextView, shouldChangeTextIn r: NSRange, replacementString s: String?) -> Bool {
+            (v.string as NSString).length - r.length + ((s ?? "") as NSString).length <= TaskStore.maxNoteLength
+        }
+        func textView(_ v: NSTextView, doCommandBy sel: Selector) -> Bool {
+            guard sel == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) else { return false }   // ⌥↵
+            model.promoteNoteLines(v)
+            return true
+        }
+    }
+}
+
+final class NoteTextView: NSTextView {
+    var onFocus: (Bool) -> Void = { _ in }
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder(); if ok { onFocus(true) }; return ok
+    }
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder(); if ok { onFocus(false) }; return ok
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { onFocus(false) }
     }
 }

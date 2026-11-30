@@ -29,6 +29,7 @@ Top level (`parentID == nil`) = Inbox + user projects. Quick Capture default: `c
 ## Writes
 - `create(title:note:parent:after:) -> TaskItem` (parent nil = top level; `after` = sibling to insert behind, else appended)
 - `update(id, title:, note:) -> TaskItem` (nil = unchanged)
+- `extract(titles, into: parent, note:) -> [TaskItem]` (page ⌥↵: titles appended as `parent`'s last children and its note replaced, one undo step)
 - `move(id, newParent:, index:)` (index among open siblings; nil = end; into own subtree -> `.invalidMove`)
 - `indent(id)` (-> last child of previous sibling; first child throws `.cannotIndent`), `outdent(id)` (-> right after its parent; top level throws `.cannotOutdent`)
 - `moveUp(id)`, `moveDown(id)` -> Bool (false at the edge)

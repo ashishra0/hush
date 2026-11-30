@@ -16,6 +16,7 @@ enum Theme {
 
     // AppKit-side (text fields, caret) equivalents.
     static let nsInk = nsDyn(0x171717, 0xEDEDED)
+    static let nsInkMute = nsDyn(0x666666, 0xA1A1A1)
     static let nsAccent = nsDyn(0x0070F3, 0x0070F3)
     static func nsSans(_ size: CGFloat) -> NSFont { NSFont(name: "Geist", size: size) ?? .systemFont(ofSize: size) }
 

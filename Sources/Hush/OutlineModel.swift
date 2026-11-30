@@ -106,6 +106,16 @@ final class OutlineModel {
     @ObservationIgnored var onFocusChange: (Bool) -> Void = { _ in }
     @ObservationIgnored private var dragCancelled = false
 
+    // Page note (the zoomed task's note, edited above its steps)
+    private(set) var noteText = ""
+    private(set) var noteSyncTick = 0           // bumps when the store's note must replace the editor's text
+    var noteFocused = false
+    @ObservationIgnored var wantsNoteFocus = false
+    @ObservationIgnored weak var noteView: NSTextView?
+    @ObservationIgnored private var notePage: TaskID?
+    @ObservationIgnored private var noteSaved = ""
+    @ObservationIgnored private var noteSaveWork: DispatchWorkItem?
+
     init(store: TaskStore) {
         self.store = store
         reload()
@@ -120,6 +130,8 @@ final class OutlineModel {
     var title: String { zoomNode?.task.title ?? "Home" }
     var openCount: Int { zoomNode?.openDescendantCount ?? homeOpenCount }
     var crumbs: [String] { ["Home"] + zoomPath.map { node($0)?.task.title ?? "" } }
+    /// The zoomed task when it can carry a note (not Home, not Inbox).
+    var pageID: TaskID? { zoomNode.flatMap { $0.task.isInbox ? nil : $0.id } }
 
     private var zoomNodes: [OutlineNode] {
         var level = tree
@@ -214,6 +226,7 @@ final class OutlineModel {
             valid.append(id); level = nd.children
         }
         if valid != zoomPath { zoomPath = valid }
+        syncNote()
         let rows = navRows
         if let s = selection, !rows.contains(where: { $0.id == .task(s) }) {
             selection = rows.isEmpty ? nil : rows[min(oldIndex ?? 0, rows.count - 1)].task?.id
@@ -252,6 +265,7 @@ final class OutlineModel {
     }
 
     func click(_ id: TaskID) {
+        if noteFocused { blurNote() }
         if selection == id, editing == nil { beginEdit(id); return }
         if editing != .task(id) { commitEditing() }
         selection = id
@@ -412,16 +426,24 @@ final class OutlineModel {
 
     // MARK: Zoom
 
-    func zoomIn() {
-        guard let id = current else { return }
+    /// ⌘], the row's Open button: the task becomes the page (note on top, steps below).
+    func zoomIn(_ target: TaskID? = nil) {
+        guard let id = target ?? current else { return }
+        guard let anc = ancestors(of: id) else { return }
         commitEditing()
-        zoomPath.append(id)
+        blurNote()
+        // zoomPath is the full chain from the top level, so a nested row brings its ancestors along
+        zoomPath = anc + [id]
+        syncNote()
         selection = navRows.first?.task?.id
+        if pageID != nil, noteText.isEmpty, selection == nil { focusNote() }   // empty page: start writing
     }
 
     func zoomOut() {
         commitEditing()
         guard let last = zoomPath.popLast() else { return }
+        blurNote()
+        syncNote()
         selection = last
     }
 
@@ -430,8 +452,95 @@ final class OutlineModel {
         commitEditing()
         guard level < zoomPath.count else { return }
         let leaving = zoomPath[level]
+        blurNote()
         zoomPath.removeSubrange(level...)
+        syncNote()
         selection = leaving
+    }
+
+    // MARK: Page note
+
+    /// Loads the page's note into the editor when the page changes or the store changed it (undo, capture);
+    /// a page being left gets its unsaved text written first.
+    private func syncNote() {
+        if notePage != pageID { flushNote() }
+        let stored = pageID.flatMap { node($0)?.task.note } ?? ""
+        if notePage != pageID || stored != noteSaved {
+            notePage = pageID
+            noteSaved = stored; noteText = stored
+            noteSyncTick += 1
+        }
+    }
+
+    func noteChanged(_ text: String) {
+        noteText = text
+        noteSaveWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.flushNote() }
+        noteSaveWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+    }
+
+    func flushNote() {
+        noteSaveWork?.cancel()
+        guard let p = notePage, noteText != noteSaved, node(p) != nil else { return }
+        noteSaved = noteText
+        _ = try? store.update(p, note: noteText)
+    }
+
+    func focusNote() {
+        guard pageID != nil else { return }
+        commitEditing()
+        selection = nil
+        if let v = noteView, let w = v.window { w.makeFirstResponder(v) } else { wantsNoteFocus = true }
+    }
+
+    func blurNote() {
+        flushNote()
+        if noteFocused, let v = noteView, v.window?.firstResponder === v { v.window?.makeFirstResponder(nil) }
+    }
+
+    /// Esc / ⇥ in the note: back to the steps.
+    func leaveNote() {
+        blurNote()
+        if let first = navRows.first?.task?.id { selection = first } else { addAtEnd() }
+    }
+
+    /// ⌥↵: the caret's line (or every selected line) leaves the note and becomes the page's last step(s).
+    func promoteNoteLines(_ tv: NSTextView) {
+        guard let page = pageID else { return }
+        let ns = tv.string as NSString
+        let r = ns.paragraphRange(for: tv.selectedRange())
+        let titles = ns.substring(with: r).components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard !titles.isEmpty else { return }
+        let rest = ns.replacingCharacters(in: r, with: "")
+        guard (try? store.extract(titles, into: page, note: rest)) != nil else { return }
+        noteSaveWork?.cancel()
+        noteSaved = rest; noteText = rest
+        tv.string = rest
+        tv.setSelectedRange(NSRange(location: min(r.location, (rest as NSString).length), length: 0))
+        tv.undoManager?.removeAllActions(withTarget: tv)   // ⌘Z now goes to the store and brings the line back
+        reload()
+    }
+
+    /// ⌘↵ in the note completes the page itself: back out, then Strike & Fold its row.
+    private func completePage() {
+        guard let id = pageID else { return }
+        zoomOut()
+        complete(id)
+    }
+
+    private func handleNote(_ k: KeyPress) -> Bool {
+        switch k.code {
+        case 53: leaveNote(); return true                                        // Esc
+        case 48 where !k.cmd && !k.opt && !k.shift: leaveNote(); return true      // ⇥
+        case 36 where k.cmd, 76 where k.cmd: completePage(); return true         // ⌘↵
+        case 33 where k.cmd: zoomOut(); return true                              // ⌘[
+        case 30 where k.cmd: return true                                         // ⌘] has nothing to open
+        case 6 where k.cmd && !k.shift && noteView?.undoManager?.canUndo != true:
+            undo(); return true                                                  // e.g. right after ⌥↵
+        default: return false                                                    // typing, ⌥↵, text undo
+        }
     }
 
     // MARK: Strike & Fold
@@ -639,6 +748,11 @@ final class OutlineModel {
         if let n = tree.first(where: { !$0.task.isInbox }) { selection = n.id; toggleFocus() }
     }
 
+    /// Test hook (HUSH_OPEN=page): open the first task that has a note as a page.
+    func openFirstNotePage() {
+        if let n = preorder().first(where: { !$0.task.note.isEmpty }) ?? preorder().first { zoomIn(n.id) }
+    }
+
     func toggleFocus() {
         if focus != nil { exitFocus(); return }
         commitEditing()
@@ -704,6 +818,7 @@ final class OutlineModel {
         if k.code == 44 && k.cmd { commitEditing(); showShortcuts = true; return true }       // ⌘/
         if k.code == 3 && k.cmd && k.shift { toggleFocus(); return true }                       // ⌘⇧F
         if k.code == 3 && k.cmd { focusFind(); return true }                                    // ⌘F
+        if noteFocused { return handleNote(k) }
         if findActive || isFinding, !k.cmd {
             switch k.code {
             case 53: clearFind(); return true
@@ -728,6 +843,9 @@ final class OutlineModel {
         case 126, 125:                                // ↑ ↓
             if k.cmd && k.opt { reorder(k.code == 126); return true }
             if isEditing || k.cmd || k.opt { return false }
+            if k.code == 126, pageID != nil, !isFinding, selection == nil || selection == navRows.first?.task?.id {
+                focusNote(); return true                                   // ↑ from the first step: into the note
+            }
             moveSelection(k.code == 126 ? -1 : 1); return true
         case 47 where k.cmd:                          // ⌘.
             toggleCollapse(); return true

@@ -40,6 +40,9 @@ final class OutlineWindowController: NSObject {
                              shift: f.contains(.shift), ctrl: f.contains(.control), typed: e.characters ?? "")
             return m.handle(k) ? nil : e
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak m] _ in
+            MainActor.assumeIsolated { m?.flushNote() }   // the note saves 0.8s after typing stops
+        }
         model = m; window = w
         return (m, w)
     }
@@ -52,15 +55,15 @@ final class OutlineWindowController: NSObject {
         w.makeKeyAndOrderFront(nil)
     }
 
-    /// Test hook for HUSH_OPEN=focus|shortcuts.
+    /// Test hook for HUSH_OPEN=focus|page|shortcuts.
     func showDebug(_ token: String) {
         show()
         guard let m = model else { return }
-        if token == "focus" { m.focusFirstTask() } else if token == "shortcuts" { m.showShortcuts = true }
+        if token == "focus" { m.focusFirstTask() } else if token == "page" { m.openFirstNotePage() } else if token == "shortcuts" { m.showShortcuts = true }
     }
 
     /// Undo/redo menu items go to the store when the outline is key and no row is being edited.
-    var handlesUndo: Bool { (window?.isKeyWindow ?? false) && model?.editing == nil }
+    var handlesUndo: Bool { (window?.isKeyWindow ?? false) && model?.editing == nil && model?.noteFocused == false }
     func undo() { model?.undo() }
     func redo() { model?.redo() }
     /// ⌘D while the outline is key and the Quiet Momentum marks are showing: anchor the card to them.

@@ -449,3 +449,16 @@ private func nyDate(_ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
     #expect(TaskStore.nextDayBoundary(after: date(20, 4, 0), calendar: utc) == date(21, 4, 0))
     #expect(TaskStore.logicalDay(of: date(20, 3, 59), utc) == date(19, 0, 0))
 }
+
+@Test func extractMovesNoteLinesIntoChildrenAsOneUndoStep() throws {
+    let (s, _) = try make()
+    let p = try s.create(title: "Idea", note: "why\nstep one\nmore")
+    try s.create(title: "existing", parent: p.id)
+    try s.extract(["step one"], into: p.id, note: "why\nmore")
+    #expect(try titles(s, p.id) == ["existing", "step one"])
+    #expect(try s.task(p.id).note == "why\nmore")
+    try s.undo()
+    #expect(try titles(s, p.id) == ["existing"])
+    #expect(try s.task(p.id).note == "why\nstep one\nmore")
+    #expect(throws: HushError.emptyTitle) { try s.extract(["  "], into: p.id, note: "") }
+}
