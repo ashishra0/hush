@@ -13,6 +13,7 @@ struct RecentTask: Identifiable, Equatable {
 final class PopoverModel {
     var recent: [RecentTask] = []
     var openCount = 0
+    var doneToday = 0
     var shortcut = ""
     var onCapture: () -> Void = {}
     var onComplete: (RecentTask) -> Void = { _ in }
@@ -52,7 +53,7 @@ struct PopoverView: View {
             .padding(.top, 2).padding(.bottom, Theme.s2)
 
             if model.recent.isEmpty {
-                Text("All clear.")
+                Text(model.doneToday > 0 ? "All clear." : "Nothing here yet.")   // earned: only after finishing something today
                     .font(Theme.bodyFont).foregroundStyle(Theme.inkMute)
                     .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                     .padding(.horizontal, Theme.s4)
@@ -89,7 +90,10 @@ private struct RecentRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Button(action: complete) {
+            Button {
+                NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                complete()
+            } label: {
                 Circle().strokeBorder(Theme.inkFaint, lineWidth: 1.5).frame(width: 14, height: 14)
                     .frame(width: 22, height: 22).contentShape(Rectangle())
             }

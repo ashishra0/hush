@@ -63,6 +63,7 @@ enum Theme {
         /// Only the completion circle and the Today dot.
         static var snap: Animation { reduced ? .linear(duration: base) : .spring(response: 0.25, dampingFraction: 0.6) }
 
+        static let enterCurve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.16, y: 1), endControlPoint: UnitPoint(x: 0.3, y: 1))
         static let nsEnter = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
         static let nsExit = CAMediaTimingFunction(controlPoints: 0.7, 0, 0.84, 0)
     }

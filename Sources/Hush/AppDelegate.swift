@@ -59,7 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ClosureCard.onHistory = { [weak self] in self?.openHistory() }
         popoverModel.onOpenOutline = { [weak self] in self?.popover.performClose(nil); self?.outline.show() }
         HistoryWindowController.shared.onHome = { [weak self] in self?.outline.show() }
-        menuBarSub = store.observeMenuBar(limit: 5) { [popoverModel] snap in
+        menuBarSub = store.observeMenuBar(limit: 5) { [popoverModel, store = store!] snap in
+            popoverModel.doneToday = (try? store.todaySummary().doneCount) ?? 0
             popoverModel.recent = snap.recent.map { RecentTask(id: $0.id.raw, title: $0.title, createdAt: $0.createdAt) }
             popoverModel.openCount = snap.openCount
         }

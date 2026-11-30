@@ -37,6 +37,7 @@ struct FocusSession {
     var outgoing: FocusSnap?      // task that was just completed, animating out
     var start = Date()
     var last: TaskID?             // selected on exit when current is nil
+    var ringAmp = 1.0             // completion ring amplitude for `outgoing`
 }
 
 /// A row group that has already been completed in the store but is still animating out (Strike & Fold).
@@ -47,6 +48,7 @@ struct Ghost: Identifiable {
     let anchor: RowID?           // display row it sits right after
     let heights: [CGFloat]       // natural row heights (rows can wrap)
     let reduceMotion: Bool
+    var ringAmp = 1.0            // .6 when damped (rapid completions)
     /// ms. Children strike +40ms apart, then the whole branch folds as one.
     var foldStart: Double { reduceMotion ? 520 : 160 + 40 * Double(rows.count - 1) }
     var duration: Double { reduceMotion ? 520 : foldStart + 120 }
@@ -100,6 +102,8 @@ final class OutlineModel {
     private(set) var focus: FocusSession?
     var showShortcuts = false
     private(set) var todayCount = 0
+    /// Empty Home and nothing ever finished: show the dashed guide rows.
+    private(set) var firstRun = false
     private(set) var momentumPulse: Date?
     @ObservationIgnored var rowFrames: [String: CGRect] = [:]
     @ObservationIgnored weak var marksAnchor: NSView?
@@ -233,6 +237,7 @@ final class OutlineModel {
         }
         if case .task(let e) = editing, node(e) == nil { editing = nil }
         todayCount = (try? store.todaySummary().doneCount) ?? 0
+        firstRun = zoomPath.isEmpty && homeOpenCount == 0 && (try? store.history(limit: 1).isEmpty) == true
         if var f = focus, f.outgoing == nil, let c = f.current, node(c) == nil {   // changed elsewhere
             f.current = f.queued.flatMap { node($0) != nil ? $0 : nil }
             f.queued = f.current.flatMap { focusNext(after: $0, skipSubtree: false) }
@@ -562,7 +567,7 @@ final class OutlineModel {
         let next = successor(of: id)
         guard (try? store.complete(id)) != nil else { return }
         let heights = slice.map { rowFrames[DisplayRow.key($0.id)]?.height ?? Theme.rowHeight }
-        let g = Ghost(rows: slice, anchor: anchor, heights: heights, reduceMotion: Theme.reduceMotion)
+        let g = Ghost(rows: slice, anchor: anchor, heights: heights, reduceMotion: Theme.reduceMotion, ringAmp: nextRingAmp())
         ghosts.append(g)
         momentumPulse = Date()
         toast = Toast(title: t.title)
@@ -571,6 +576,14 @@ final class OutlineModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + (g.duration + 80) / 1000) { [weak self] in
             self?.ghosts.removeAll { $0.id == g.id }
         }
+    }
+
+    private var completionTimes: [Date] = []
+    /// Completion ring amplitude: after 3 completions within 2 s, rings drop to 60% so a burst never becomes a light show.
+    private func nextRingAmp() -> Double {
+        let now = Date()
+        completionTimes = completionTimes.filter { now.timeIntervalSince($0) < 2 } + [now]
+        return completionTimes.count > 3 ? 0.6 : 1
     }
 
     /// Anchors the Daily Closure card to the toolbar marks (click or ⌘D).
@@ -783,7 +796,7 @@ final class OutlineModel {
         guard var f = focus, let c = f.current, let out = snap(c) else { return }
         let next = focusNext(after: c, skipSubtree: true)
         guard (try? store.complete(c)) != nil else { return }
-        f.outgoing = out; f.start = Date(); f.last = c
+        f.outgoing = out; f.start = Date(); f.last = c; f.ringAmp = nextRingAmp()
         f.finished += 1
         f.current = next
         f.queued = next.flatMap { focusNext(after: $0, skipSubtree: false) }

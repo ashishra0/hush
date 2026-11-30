@@ -122,7 +122,7 @@ struct OutlineView: View {
             VStack(spacing: 0) {
                 ForEach(rows) { d in
                     if d.ghost != nil {
-                        GhostRowView(display: d, model: model)
+                        GhostRowView(display: d, model: model).zIndex(1)   // ring draws over the next row's selection
                     } else {
                         RowView(row: d.row, model: model).id(d.id)
                             .background(GeometryReader { g in
@@ -141,7 +141,7 @@ struct OutlineView: View {
                     .font(Theme.bodyFont).foregroundStyle(Theme.inkFaint)
                     .padding(.horizontal, Theme.s2).padding(.top, Theme.s3)
             } else if !model.isFinding && model.openCount == 0 && model.draft == nil && model.pageID == nil {
-                EmptyState(name: model.title).id(model.zoomPath)
+                EmptyState(name: model.title, doneToday: model.todayCount, firstRun: model.firstRun).id(model.zoomPath)
             }
             Color.clear.frame(height: 64)
         }
@@ -279,7 +279,24 @@ struct ViewAnchor: NSViewRepresentable {
 
 // MARK: Rows
 
-struct RowAnim { var fill = 0.0, scale = 1.0, fade = 0.0, strike = 0.0 }
+struct RowAnim { var fill = 0.0, scale = 1.0, fade = 0.0, strike = 0.0, ring: Double? = nil, ringAmp = 1.0 }
+
+/// Completion ring (behavioural-design §8): one 1.5 px accent ring, r `from` → `from` + 20, opacity .45 → 0, 240 ms on the
+/// enter curve. `amp` .6 when damped. Callers omit it under Reduce Motion.
+struct CompletionRing: View {
+    let t: Double   // ms since the completion
+    var amp = 1.0
+    var from: CGFloat = 8
+    var body: some View {
+        let e = Theme.Motion.enterCurve.value(at: clamp(t / 240))
+        let r = from + 20 * e * amp
+        Circle().strokeBorder(Theme.accent, lineWidth: 1.5)
+            .frame(width: 2 * r, height: 2 * r)
+            .opacity(t < 240 ? 0.45 * amp * (1 - e) : 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
 
 /// Strike & Fold, DESIGN "Completion": fill 0-90ms (scale 1>1.12>1), strike 30-150, ink-faint 90-160,
 /// fold 160-280 (height, opacity, x+6). Children offset 40ms each; the branch folds together.
@@ -300,6 +317,7 @@ struct GhostRowView: View {
                 height = t >= 520 ? 0 : 1
             } else {
                 let tt = t - 40 * Double(display.index)
+                if display.index == 0 { a.ring = t; a.ringAmp = g.ringAmp }
                 a.fill = clamp(tt / 90)
                 a.scale = 1 + 0.12 * sin(Double.pi * clamp(tt / 90))
                 a.strike = clamp((tt - 30) / 120)
@@ -309,7 +327,7 @@ struct GhostRowView: View {
             }
             return RowView(row: display.row, model: model, anim: a)
                 .frame(height: natural * height, alignment: .top)
-                .clipped()
+                .clipShape(Rectangle().inset(by: t < g.foldStart ? -40 : 0))   // let the ring spill out until the fold
                 .opacity(opacity)
                 .offset(x: dx)
         }
@@ -462,9 +480,13 @@ struct RowView: View {
             }
             .frame(width: 16, height: 16)
             .scaleEffect(anim?.scale ?? 1)
+            .overlay { if let rt = anim?.ring { CompletionRing(t: rt, amp: anim?.ringAmp ?? 1) } }
             .frame(height: 22)
             if let t = row.task, anim == nil, !lifted {
-                Button { model.complete(t.id) } label: { circle.contentShape(Circle()) }
+                Button {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+                    model.complete(t.id)
+                } label: { circle.contentShape(Circle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Complete \(t.title)")
             } else { circle }
@@ -577,23 +599,52 @@ struct ToastView: View {
     }
 }
 
+/// Earned empty states (behavioural-design §7, 01/02/08): "All clear." only after finishing something today;
+/// otherwise "Nothing here yet." with keycaps; first run adds 3 dashed guide rows that are never stored or counted.
 struct EmptyState: View {
     let name: String
+    let doneToday: Int
+    let firstRun: Bool
     @State private var shown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s3) {
-            HStack(spacing: Theme.s3) {
+            if doneToday > 0 {
                 Text("All clear.").font(.geist(size: 32, weight: .semibold)).foregroundStyle(Theme.ink)
-                Image(systemName: "checkmark.circle").font(.geist(size: 24, ))
-                    .foregroundStyle(Theme.inkFaint)
-            }
-            Text("Nothing in \(name) is waiting on you. Enjoy it, or press ↵ to add the next thing.")
+                Text("Nothing in \(name) is waiting on you. \(doneToday) \(doneToday == 1 ? "thing" : "things") settled today.")
+                    .font(Theme.bodyFont).foregroundStyle(Theme.inkMute)
+            } else if firstRun {
+                Text("A quiet place for what's on your mind.").font(.geist(size: 24, weight: .semibold)).foregroundStyle(Theme.ink)
+                VStack(alignment: .leading, spacing: 0) {
+                    guide("Add a task", "↵")
+                    guide("Complete it", "⌘↵")
+                    guide("Capture from any app", HotKey.shared.display)
+                }
+                .padding(.top, Theme.s2)
+            } else {
+                Text("Nothing here yet.").font(.geist(size: 24, weight: .semibold)).foregroundStyle(Theme.ink)
+                HStack(spacing: Theme.s2) {
+                    Keycap(text: "↵"); Text("New task").padding(.trailing, Theme.s3)
+                    Keycap(text: HotKey.shared.display); Text("Capture from anywhere")
+                }
                 .font(Theme.bodyFont).foregroundStyle(Theme.inkMute)
+            }
         }
         .padding(.horizontal, Theme.s2).padding(.top, 48)
         .opacity(shown ? 1 : 0)
         .onAppear { withAnimation(.easeOut(duration: 0.3).delay(0.4)) { shown = true } }
+    }
+
+    /// Dashed guide row: teaches by doing, never a real task.
+    private func guide(_ text: String, _ key: String) -> some View {
+        HStack(spacing: Theme.s2) {
+            DashedCircle().frame(width: 16, height: 16)
+            Text(text).font(Theme.rowFont).foregroundStyle(Theme.inkFaint)
+            Keycap(text: key)
+        }
+        .frame(height: Theme.rowHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Guide: \(text), \(key)")
     }
 }
 
@@ -615,7 +666,7 @@ struct FocusView: View {
             let strike = motion ? clamp(t / 160) : 0
             ZStack {
                 if let out {
-                    FocusBlock(snap: out, fill: strike, strike: strike)
+                    FocusBlock(snap: out, fill: strike, strike: strike, ring: motion ? t : nil, ringAmp: f.ringAmp)
                         .offset(y: motion ? -24 * lift : 0).opacity(1 - lift)
                 }
                 if let c = f.current, let s = model.snap(c) {
@@ -670,6 +721,8 @@ struct FocusBlock: View {
     let snap: FocusSnap
     let fill: Double
     let strike: Double
+    var ring: Double? = nil
+    var ringAmp = 1.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.s3) {
@@ -679,7 +732,9 @@ struct FocusBlock: View {
                     Circle().strokeBorder(Theme.accent, lineWidth: 2)
                     Circle().fill(Theme.accent).opacity(fill)
                 }
-                .frame(width: 28, height: 28).padding(.top, 13)
+                .frame(width: 28, height: 28)
+                .overlay { if let ring { CompletionRing(t: ring, amp: ringAmp, from: 14) } }
+                .padding(.top, 13)
                 Text(snap.title).font(.geist(size: 44, weight: .semibold)).tracking(-1.1)
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)

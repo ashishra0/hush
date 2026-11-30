@@ -67,8 +67,8 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
   - [x] "Draft restored · ⌘⌫ clear" note.
   - [x] Save failure: "Couldn't save. Your text is still here." with ↵ Try again.
   - [x] Pill: "Saved to ‹parent›" (adds "· Today" once phase 3 lands).
-- [ ] **Completion ring** on every completion: r 8 → 28, opacity .45 → 0, 240 ms; damped after 3 completions within 2 s; omitted under Reduce Motion. Click haptic (`.levelChange`) on pointer completion.
-- [ ] **Earned empty states:** "All clear." only if something was finished today; otherwise "Nothing here yet." with keycaps. First run gets 3 dashed guide tasks that are never counted.
+- [x] **Completion ring** on every completion: r 8 → 28, opacity .45 → 0, 240 ms; damped after 3 completions within 2 s; omitted under Reduce Motion. Click haptic (`.levelChange`) on pointer completion.
+- [x] **Earned empty states:** "All clear." only if something was finished today; otherwise "Nothing here yet." with keycaps. First run gets 3 dashed guide tasks that are never counted.
 - [ ] **Outline motion** (board L): zoom shared-element title, indent and reorder glide, collapse glide with chevron rotation, delete fade-then-collapse with undo pulse (600 ms), Find narrowing, unified toast (one slot, replace motion, 4 s, pauses on hover).
 - [ ] Held-key rule: animations go instant after the 2nd key repeat.
 
@@ -109,4 +109,6 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
 - [ ] P2 rule-based suggestions (realistic Today size, recurring friction, upward-only improvement), after 4+ weeks of beta data.
 
 ## Next step
-Capture panel is done (2026-11-30). Deferred from cards 05/08: suggestion-row stagger, `/query` width collapse, hint crossfade; recent parents are session-only. Next: **completion ring**, then earned empty states and outline motion. These touch `OutlineView.swift` / `OutlineModel.swift`, so commit the page-note work first.
+Done 2026-12-01: capture panel, completion ring (outline rows + Focus; popover keeps instant removal until its Phase 4 rework), earned empty states (outline + popover).
+Notes: first-run guide rows are view-only (no store flag) and teach ↵ / ⌘↵ / capture; swap one for ⌘T when Phase 3 lands. Capture deferrals: suggestion stagger, `/query` width collapse, hint crossfade; recent parents session-only.
+Next: **outline motion** (board L), then the held-key rule.
