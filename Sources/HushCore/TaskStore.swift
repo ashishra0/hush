@@ -67,6 +67,10 @@ public final class TaskStore: Sendable {
             try db.execute(sql: "INSERT INTO task (position, title, createdAt, isInbox) VALUES (0, 'Inbox', ?, 1)",
                            arguments: [Date().timeIntervalSince1970])
         }
+        // Done rows brought in by import carry no real completion date, so day counts and History skip them.
+        m.registerMigration("v2-imported") { db in
+            try db.execute(sql: "ALTER TABLE task ADD COLUMN imported INTEGER NOT NULL DEFAULT 0")
+        }
         try m.migrate(db)
     }
 
@@ -167,7 +171,8 @@ public final class TaskStore: Sendable {
     }
 
     /// Import: `nodes` become `parent`'s last children (nil = top level), as one undo step. Never rejects text:
-    /// tags are stripped, newlines become spaces, long titles and notes are cut to the limits. A done node completes its subtree.
+    /// tags are stripped, newlines become spaces, long titles and notes are cut to the limits. A done node completes its subtree
+    /// and is flagged `imported`, so it never counts toward any day or shows in History.
     @discardableResult
     public func importOutline(_ nodes: [DraftNode], into parent: TaskID?) throws -> [TaskID] {
         let ts = now().timeIntervalSince1970
@@ -175,8 +180,8 @@ public final class TaskStore: Sendable {
             if let p = parent { try db.requireOpen(p.raw) }
             func insert(_ n: DraftNode, under p: Int64?, at pos: Int, done inherited: Bool) throws -> Int64 {
                 let done = inherited || n.done
-                try db.execute(sql: "INSERT INTO task (parentId, position, title, note, createdAt, completedAt) VALUES (?, ?, ?, ?, ?, ?)",
-                               arguments: [p, pos, Self.importedTitle(n.title), String(n.note.prefix(Self.maxNoteLength)), ts, done ? ts : nil])
+                try db.execute(sql: "INSERT INTO task (parentId, position, title, note, createdAt, completedAt, imported) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               arguments: [p, pos, Self.importedTitle(n.title), String(n.note.prefix(Self.maxNoteLength)), ts, done ? ts : nil, done])
                 let id = db.lastInsertedRowID
                 for (i, c) in n.children.enumerated() { _ = try insert(c, under: id, at: i, done: done) }
                 return id
@@ -422,7 +427,7 @@ public final class TaskStore: Sendable {
             return try (0..<7).map { i in
                 let d = calendar.startOfDay(for: calendar.date(byAdding: .day, value: i - 6, to: last)!)
                 let (s, e) = Self.window(d, calendar)
-                let n = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE deletedAt IS NULL AND completedAt >= ? AND completedAt < ?",
+                let n = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task WHERE deletedAt IS NULL AND imported = 0 AND completedAt >= ? AND completedAt < ?",
                                          arguments: [s.timeIntervalSince1970, e.timeIntervalSince1970]) ?? 0
                 return DayCount(day: d, count: n)
             }
@@ -502,7 +507,7 @@ public final class TaskStore: Sendable {
         let (s, e) = window(day, cal)
         let all = try Row.fetchAll(db, sql: "SELECT * FROM task WHERE deletedAt IS NULL").map(TaskItem.init)
         let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-        let done = all.filter { ($0.completedAt ?? .distantPast) >= s && ($0.completedAt ?? .distantPast) < e }
+        let done = all.filter { !$0.imported && ($0.completedAt ?? .distantPast) >= s && ($0.completedAt ?? .distantPast) < e }
             .sorted { ($0.completedAt!, $0.id.raw) > ($1.completedAt!, $1.id.raw) }
         let entries = done.map { t -> HistoryEntry in
             var path: [String] = []; var p = t.parentID
@@ -575,7 +580,7 @@ public final class TaskStore: Sendable {
     private static func readHistory(_ db: Database, calendar: Calendar, limit: Int) throws -> [HistoryDay] {
         let all = try Row.fetchAll(db, sql: "SELECT * FROM task WHERE deletedAt IS NULL").map(TaskItem.init)
         let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-        let done = all.filter { $0.completedAt != nil }
+        let done = all.filter { $0.completedAt != nil && !$0.imported }
             .sorted { ($0.completedAt!, $0.id.raw) > ($1.completedAt!, $1.id.raw) }.prefix(limit)
         func path(_ t: TaskItem) -> [String] {
             var out: [String] = []; var p = t.parentID
@@ -610,6 +615,7 @@ extension TaskItem {
         completedAt = (r["completedAt"] as Double?).map { Date(timeIntervalSince1970: $0) }
         isInbox = (r["isInbox"] as Int) != 0
         collapsed = (r["collapsed"] as Int) != 0
+        imported = (r["imported"] as Int) != 0
     }
 }
 

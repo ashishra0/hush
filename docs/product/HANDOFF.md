@@ -84,7 +84,7 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
 - [ ] ⌘⇧M Move to… (↵ top, ⌥↵ bottom; toast with ⌘↵ Go there).
 - [ ] Validate with 5–8 WorkFlowy users importing their real outlines.
 
-### Phase 3 · Settle (schema `v2`: `task.todayOn TEXT` day key)
+### Phase 3 · Settle (new migration: `task.todayOn TEXT` day key)
 - [ ] Store: `setToday`, `today()` observation, tests, `CORE-API.md`.
 - [ ] ⌘T in the outline, capture (chip) and popover; Today section at the top of Home; soft-limit hint.
 - [ ] Settle completion inside Today (row settles under Today, ink-faint, until 04:00); "2 of 3" tally.
@@ -117,4 +117,4 @@ Deferred, with their limits:
 - Popover completion has no ring until the Phase 4 popover rework.
 - First-run guide rows teach ↵, ⌘↵ and capture; swap one for ⌘T in Phase 3.
 
-Phase 2 in progress on `phase-2-switch`: OPML import done (test hook `HUSH_IMPORT=<file.opml>`). Open question: imported done items get completedAt = import time, so they count toward today. Next: paste/copy structure, export.
+Phase 2 in progress on `phase-2-switch`: OPML import done (test hook `HUSH_IMPORT=<file.opml>`). Imported done items are flagged (`imported`, migration `v2-imported`) and skipped by day counts, week counts and History; use their real completion dates if a file ever carries them. Next: paste/copy structure, export.

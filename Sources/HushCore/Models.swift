@@ -6,9 +6,9 @@ public struct TaskID: Hashable, Codable, Sendable {
 }
 
 public struct TaskItem: Identifiable, Hashable, Sendable {
-    public init(id: TaskID, parentID: TaskID? = nil, position: Int = 0, title: String, note: String = "", createdAt: Date = Date(), completedAt: Date? = nil, isInbox: Bool = false, collapsed: Bool = false) {
+    public init(id: TaskID, parentID: TaskID? = nil, position: Int = 0, title: String, note: String = "", createdAt: Date = Date(), completedAt: Date? = nil, isInbox: Bool = false, collapsed: Bool = false, imported: Bool = false) {
         self.id = id; self.parentID = parentID; self.position = position; self.title = title; self.note = note
-        self.createdAt = createdAt; self.completedAt = completedAt; self.isInbox = isInbox; self.collapsed = collapsed
+        self.createdAt = createdAt; self.completedAt = completedAt; self.isInbox = isInbox; self.collapsed = collapsed; self.imported = imported
     }
     public let id: TaskID
     /// nil = top level (sibling of Inbox).
@@ -20,6 +20,8 @@ public struct TaskItem: Identifiable, Hashable, Sendable {
     public let completedAt: Date?
     public let isInbox: Bool
     public let collapsed: Bool
+    /// Arrived already done from an import: kept, but never counted on any day or listed in History.
+    public let imported: Bool
 }
 
 /// A node of the open-task outline. Only open (not completed, not deleted) tasks appear.

@@ -39,7 +39,10 @@ private let workflowy = """
     let work = try s.outline().first { $0.task.title == "Work" }!
     #expect(work.task.note == "Q4 things")
     #expect(work.children.map(\.task.title) == ["Orphan", "Plan"])          // done rows leave the outline
-    #expect(try s.history().flatMap(\.entries).map(\.task.title).sorted() == ["Notes", "Ship v1.2"])
+    // Done rows are kept but flagged: they never count toward any day or show in History.
+    #expect(try s.history().isEmpty)
+    #expect(try s.todaySummary().doneCount == 0)
+    #expect(try s.weekCounts(endingOn: Date()).allSatisfy { $0.count == 0 })
     try s.undo()
     #expect(try s.outline().map(\.task.title) == ["Inbox", "Existing"])
     #expect(try s.history().isEmpty)

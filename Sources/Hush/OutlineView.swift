@@ -856,7 +856,7 @@ struct ImportSheet: View {
     private var summary: String {
         let open = pending.count - pending.done
         var s = "\(open) open \(open == 1 ? "task" : "tasks")"
-        if pending.done > 0 { s += " and \(pending.done) done (they go to History)" }
+        if pending.done > 0 { s += " (\(pending.done) already done: kept, but not counted)" }
         return s + " into \(model.title). One ⌘Z undoes it."
     }
 }
