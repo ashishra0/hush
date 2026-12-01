@@ -5,6 +5,13 @@ import SwiftUI
 private func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
 private func ease(_ f: Double) -> Double { f * f * (3 - 2 * f) }
 
+extension View {
+    /// Zoom's shared element: a row title and the page title it becomes share `id` (no movement under Reduce Motion).
+    @ViewBuilder func sharedTitle(_ id: TaskID?, _ ns: Namespace.ID?) -> some View {
+        if let id, let ns, !Theme.reduceMotion { matchedGeometryEffect(id: id, in: ns) } else { self }
+    }
+}
+
 struct RowFramesKey: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -15,6 +22,7 @@ struct RowFramesKey: PreferenceKey {
 struct OutlineView: View {
     let model: OutlineModel
     @AppStorage("showMomentum") private var showMomentum = false
+    @Namespace private var zoomNS
 
     var body: some View {
         ZStack {
@@ -36,7 +44,13 @@ struct OutlineView: View {
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if let t = model.toast { ToastView(toast: t, model: model).id(t.id).padding(.bottom, Theme.s4) }
+                        // One slot: a new toast replaces the old with a crossfade.
+                        ZStack {
+                            if let t = model.toast {
+                                ToastView(toast: t, model: model).id(t.id).transition(.opacity).padding(.bottom, Theme.s4)
+                            }
+                        }
+                        .animation(.easeOut(duration: Theme.Motion.base), value: model.toast?.id)
                     }
                     .transition(.opacity)
                 }
@@ -90,6 +104,7 @@ struct OutlineView: View {
                 Text(model.title).font(.geist(size: long ? 28 : 36, weight: .semibold)).tracking(long ? -0.5 : -0.7)
                     .lineSpacing(long ? 2 : 0)
                     .foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    .sharedTitle(model.zoomRoot, zoomNS)
                     .padding(.leading, 32).padding(.trailing, Theme.s2).padding(.top, 45).padding(.bottom, 20)
                 ZStack(alignment: .topLeading) {
                     if model.noteText.isEmpty {
@@ -113,6 +128,7 @@ struct OutlineView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(model.title).font(.geist(size: 36, weight: .semibold)).tracking(-0.7)
                         .foregroundStyle(Theme.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .sharedTitle(model.zoomRoot, zoomNS)
                     Spacer()
                     Text("\(model.openCount) open").font(Theme.captionFont).foregroundStyle(Theme.inkFaint)
                 }
@@ -124,13 +140,14 @@ struct OutlineView: View {
                     if d.ghost != nil {
                         GhostRowView(display: d, model: model).zIndex(1)   // ring draws over the next row's selection
                     } else {
-                        RowView(row: d.row, model: model).id(d.id)
+                        RowView(row: d.row, model: model, ns: zoomNS).id(d.id)
                             .background(GeometryReader { g in
                                 Color.clear.preference(key: RowFramesKey.self, value: [d.id: g.frame(in: .named("rows"))])
                             })
                     }
                 }
             }
+            .animation(.easeOut(duration: Theme.Motion.base), value: model.findQuery)   // Find: non-matches fade and collapse
             .coordinateSpace(name: "rows")
             .onPreferenceChange(RowFramesKey.self) { model.rowFrames = $0 }
             .overlay(alignment: .topLeading) { dragOverlay }
@@ -339,7 +356,9 @@ struct RowView: View {
     let model: OutlineModel
     var anim: RowAnim? = nil
     var lifted = false
+    var ns: Namespace.ID? = nil
     @State private var hover = false
+    @State private var glow = 0.0
 
     private var dragging: Bool { model.drag?.id == row.task?.id && !lifted }
     private var isDraft: Bool { row.task == nil }
@@ -361,12 +380,22 @@ struct RowView: View {
             if !lifted { guides }
         }
         .opacity(dragging ? 0.35 : 1)
+        .offset(x: anim == nil && model.nudge?.id == row.task?.id ? model.nudge?.dx ?? 0 : 0)
+        .onAppear(perform: runPulse)
+        .onChange(of: model.pulse) { _, _ in runPulse() }
         .contentShape(Rectangle())
         .onTapGesture { if let id = row.task?.id { model.click(id) } }
         .onHover { hover = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(a11yLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Undo brought this row back: a soft 600 ms highlight so the eye finds it.
+    private func runPulse() {
+        guard let p = model.pulse, p.id == row.task?.id, anim == nil, Date().timeIntervalSince(p.at) < 0.5 else { return }
+        glow = 1
+        withAnimation(.easeOut(duration: 0.6)) { glow = 0 }
     }
 
     /// [chevron 16][circle 16][text flex][trailing]
@@ -394,6 +423,7 @@ struct RowView: View {
                 .shadow(color: .black.opacity(lifted ? 0.18 : 0), radius: 12, y: 6)   // shadow on the shape only, never the text
         }
         .overlay(RoundedRectangle(cornerRadius: Theme.rRow).strokeBorder(lifted ? Theme.hairline : .clear, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.rRow).fill(Theme.ink.opacity(0.07 * glow)).allowsHitTesting(false))
         .overlay(alignment: .topTrailing) {
             if let t = row.task, !t.isInbox, interactive, hover, model.drag == nil, !editingMe {
                 Button { model.zoomIn(t.id) } label: {
@@ -454,8 +484,10 @@ struct RowView: View {
     @ViewBuilder private var chevron: some View {
         if let t = row.task, row.childCount > 0, anim == nil, !lifted {
             Button { model.toggleCollapse(t.id) } label: {
-                Image(systemName: t.collapsed ? "chevron.right" : "chevron.down")
+                Image(systemName: "chevron.right")
                     .font(.geist(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(t.collapsed ? 0 : 90))
+                    .animation(Theme.Motion.reduced ? nil : Theme.Motion.enter(Theme.Motion.base), value: t.collapsed)
                     .foregroundStyle(Theme.inkFaint)
                     .frame(width: 16, height: 22).contentShape(Rectangle())
             }
@@ -508,6 +540,7 @@ struct RowView: View {
             .lineSpacing(0)
             .fixedSize(horizontal: false, vertical: true)       // wrap; the row grows in 22pt steps
             .frame(minHeight: 22)                               // centre a single line on the 16pt circle
+            .sharedTitle(anim == nil && !lifted ? row.task?.id : nil, ns)
             .overlay(alignment: .leading) {
                 if a.strike > 0 {
                     GeometryReader { g in
@@ -570,7 +603,7 @@ struct ToastView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            (Text("Done").fontWeight(.medium) + Text(" · \(toast.title)").foregroundColor(Theme.surface.opacity(0.6)))
+            (Text(toast.verb).fontWeight(.medium) + Text(" · \(toast.title)").foregroundColor(Theme.surface.opacity(0.6)))
                 .lineLimit(1)
             HStack(spacing: 6) {
                 Text("⌘Z").font(.geist(size: 11)).padding(.horizontal, 5).frame(height: 18)
@@ -595,7 +628,7 @@ struct ToastView: View {
             }
             model.dismissToast(toast.id)
         }
-        .accessibilityLabel("Done, \(toast.title). Press Command Z to undo.")
+        .accessibilityLabel("\(toast.verb), \(toast.title). Press Command Z to undo.")
     }
 }
 

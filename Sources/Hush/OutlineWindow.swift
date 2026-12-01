@@ -37,7 +37,7 @@ final class OutlineWindowController: NSObject {
             guard let w, e.window === w, let m, self != nil else { return e }
             let f = e.modifierFlags
             let k = KeyPress(code: e.keyCode, cmd: f.contains(.command), opt: f.contains(.option),
-                             shift: f.contains(.shift), ctrl: f.contains(.control), typed: e.characters ?? "")
+                             shift: f.contains(.shift), ctrl: f.contains(.control), typed: e.characters ?? "", isRepeat: e.isARepeat)
             return m.handle(k) ? nil : e
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak m] _ in

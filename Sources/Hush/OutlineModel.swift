@@ -13,6 +13,7 @@ struct KeyPress {
     let code: UInt16
     let cmd, opt, shift, ctrl: Bool
     let typed: String
+    var isRepeat = false
 }
 
 enum FindState { case none, ancestor, match }
@@ -54,7 +55,12 @@ struct Ghost: Identifiable {
     var duration: Double { reduceMotion ? 520 : foldStart + 120 }
 }
 
-struct Toast: Identifiable { let id = UUID(); let title: String }
+struct Toast: Identifiable { let id = UUID(); var verb = "Done"; let title: String }
+
+/// 3 px refusal nudge (impossible indent/outdent).
+struct Nudge: Equatable { let id: TaskID; let dx: CGFloat }
+/// 600 ms highlight on a row that undo/redo brought back.
+struct Pulse: Equatable { let id: TaskID; let at = Date() }
 
 /// D15 drop target: a gap between visible rows plus the depth chosen by horizontal drag.
 struct DropTarget: Equatable {
@@ -102,6 +108,14 @@ final class OutlineModel {
     private(set) var focus: FocusSession?
     var showShortcuts = false
     private(set) var todayCount = 0
+    private(set) var nudge: Nudge?
+    private(set) var pulse: Pulse?
+    /// Consecutive auto-repeats of the held key.
+    private var repeats = 0
+    /// Held keys go fast (motion law 3): after the 2nd auto-repeat, layout changes land instantly.
+    var layoutAnim: Animation? { repeats >= 2 ? nil : Theme.Motion.glide }
+    /// Zoom is a scene change: the title morphs between row and page (crossfade under Reduce Motion).
+    private var zoomAnim: Animation? { repeats >= 2 ? nil : Theme.Motion.move(Theme.Motion.scene) }
     /// Empty Home and nothing ever finished: show the dashed guide rows.
     private(set) var firstRun = false
     private(set) var momentumPulse: Date?
@@ -374,12 +388,26 @@ final class OutlineModel {
     // MARK: Structure ops (no-ops on HushError, e.g. Inbox protection)
 
     /// Runs `body` against the current row, keeping edit mode if it was active.
-    private func mutate(_ id: TaskID, _ body: () throws -> Void) {
+    @discardableResult
+    private func mutate(_ id: TaskID, _ body: () throws -> Void) -> Bool {
         let wasEditing = editing == .task(id)
         commitEditing()
-        try? body()
-        reload()
+        var ok = true
+        withAnimation(layoutAnim) {
+            ok = (try? body()) != nil
+            reload()
+        }
         if wasEditing { beginEdit(id) }
+        return ok
+    }
+
+    /// Refusal: the row nudges 3 px toward the impossible move and back (120 ms). No shake, no sound.
+    private func bump(_ id: TaskID, _ dx: CGFloat) {
+        guard !Theme.reduceMotion else { return }
+        withAnimation(.linear(duration: 0.06)) { nudge = Nudge(id: id, dx: dx) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+            withAnimation(.linear(duration: 0.06)) { self?.nudge = nil }
+        }
     }
 
     func indentCurrent() {
@@ -390,10 +418,11 @@ final class OutlineModel {
             draft = d; reload(); return
         }
         guard let id = current else { return }
-        mutate(id) {
+        let ok = mutate(id) {
             try store.indent(id)
             if let p = try store.task(id).parentID, node(p)?.task.collapsed == true { try store.setCollapsed(p, false) }
         }
+        if !ok { bump(id, 3) }
     }
 
     func outdentCurrent() {
@@ -401,8 +430,8 @@ final class OutlineModel {
             guard let p = d.parent, p != zoomRoot, let (gp, _) = siblings(of: p) else { return }
             draft = Draft(parent: gp, after: p); reload(); return
         }
-        guard let id = current, siblings(of: id)?.parent != zoomRoot else { return }
-        mutate(id) { try store.outdent(id) }
+        guard let id = current else { return }
+        guard siblings(of: id)?.parent != zoomRoot, mutate(id, { try store.outdent(id) }) else { bump(id, -3); return }
     }
 
     func reorder(_ up: Bool) {
@@ -417,16 +446,21 @@ final class OutlineModel {
         if collapse, let s = selection, s != id, realRows.first(where: { $0.id == .task(s) })?.ancestors.contains(id) == true {
             selection = id
         }
-        try? store.setCollapsed(id, collapse)
-        reload()
+        withAnimation(layoutAnim) {
+            try? store.setCollapsed(id, collapse)
+            reload()
+        }
     }
 
     func deleteSelected() {
         guard editing == nil, let id = selection, node(id)?.task.isInbox == false else { return }
-        let next = successor(of: id)
-        guard (try? store.delete(id)) != nil else { return }
-        selection = next
-        reload()
+        let next = successor(of: id), title = node(id)?.task.title ?? ""
+        withAnimation(layoutAnim) {
+            guard (try? store.delete(id)) != nil else { return }
+            selection = next
+            reload()
+            toast = Toast(verb: "Deleted", title: title)
+        }
     }
 
     // MARK: Zoom
@@ -437,19 +471,24 @@ final class OutlineModel {
         guard let anc = ancestors(of: id) else { return }
         commitEditing()
         blurNote()
-        // zoomPath is the full chain from the top level, so a nested row brings its ancestors along
-        zoomPath = anc + [id]
-        syncNote()
-        selection = navRows.first?.task?.id
+        withAnimation(zoomAnim) {
+            // zoomPath is the full chain from the top level, so a nested row brings its ancestors along
+            zoomPath = anc + [id]
+            syncNote()
+            selection = navRows.first?.task?.id
+        }
         if pageID != nil, noteText.isEmpty, selection == nil { focusNote() }   // empty page: start writing
     }
 
     func zoomOut() {
         commitEditing()
-        guard let last = zoomPath.popLast() else { return }
+        guard !zoomPath.isEmpty else { return }
         blurNote()
-        syncNote()
-        selection = last
+        withAnimation(zoomAnim) {
+            let last = zoomPath.removeLast()
+            syncNote()
+            selection = last
+        }
     }
 
     /// Crumb click: level 0 = Home.
@@ -458,9 +497,11 @@ final class OutlineModel {
         guard level < zoomPath.count else { return }
         let leaving = zoomPath[level]
         blurNote()
-        zoomPath.removeSubrange(level...)
-        syncNote()
-        selection = leaving
+        withAnimation(zoomAnim) {
+            zoomPath.removeSubrange(level...)
+            syncNote()
+            selection = leaving
+        }
     }
 
     // MARK: Page note
@@ -604,10 +645,13 @@ final class OutlineModel {
         commitEditing()
         guard let ids = try? f(), !ids.isEmpty else { return }
         toast = nil
-        ghosts.removeAll { g in g.rows.contains { r in r.task.map { ids.contains($0.id) } ?? false } }
-        reload()
-        if let id = ids.first(where: { node($0) != nil }) { reveal(id) }
-        else if let id = ids.first(where: { i in navRows.contains { $0.id == .task(i) } }) { selection = id }
+        withAnimation(layoutAnim) {
+            ghosts.removeAll { g in g.rows.contains { r in r.task.map { ids.contains($0.id) } ?? false } }
+            reload()
+            if let id = ids.first(where: { node($0) != nil }) { reveal(id) }
+            else if let id = ids.first(where: { i in navRows.contains { $0.id == .task(i) } }) { selection = id }
+        }
+        if let s = selection, ids.contains(s) { pulse = Pulse(id: s) }
     }
 
     /// Select `id`, leaving a zoom it isn't under and expanding collapsed ancestors so it is visible.
@@ -823,6 +867,7 @@ final class OutlineModel {
 
     /// Returns true if handled. While editing, plain keys (typing, ↵, ⇥, Esc, arrows) belong to the text field.
     func handle(_ k: KeyPress) -> Bool {
+        repeats = k.isRepeat ? repeats + 1 : 0
         if showShortcuts {                            // ⌘/ sheet: Esc or ⌘/ closes, nothing else leaks through
             if k.code == 53 || (k.code == 44 && k.cmd) { showShortcuts = false }
             return !k.cmd

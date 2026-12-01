@@ -69,8 +69,8 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
   - [x] Pill: "Saved to ‹parent›" (adds "· Today" once phase 3 lands).
 - [x] **Completion ring** on every completion: r 8 → 28, opacity .45 → 0, 240 ms; damped after 3 completions within 2 s; omitted under Reduce Motion. Click haptic (`.levelChange`) on pointer completion.
 - [x] **Earned empty states:** "All clear." only if something was finished today; otherwise "Nothing here yet." with keycaps. First run gets 3 dashed guide tasks that are never counted.
-- [ ] **Outline motion** (board L): zoom shared-element title, indent and reorder glide, collapse glide with chevron rotation, delete fade-then-collapse with undo pulse (600 ms), Find narrowing, unified toast (one slot, replace motion, 4 s, pauses on hover).
-- [ ] Held-key rule: animations go instant after the 2nd key repeat.
+- [x] **Outline motion** (board L): zoom shared-element title, indent and reorder glide, collapse glide with chevron rotation, delete fade-then-collapse with undo pulse (600 ms), Find narrowing, unified toast (one slot, replace motion, 4 s, pauses on hover).
+- [x] Held-key rule: animations go instant after the 2nd key repeat.
 
 ### Phase 2 · Switch (no schema change)
 - [ ] Import OPML (titles, `_note`, `_complete` → History) with a preview sheet and one undo; drop a file on the window or use Settings › Import.
@@ -109,6 +109,12 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
 - [ ] P2 rule-based suggestions (realistic Today size, recurring friction, upward-only improvement), after 4+ weeks of beta data.
 
 ## Next step
-Done 2026-12-01: capture panel, completion ring (outline rows + Focus; popover keeps instant removal until its Phase 4 rework), earned empty states (outline + popover).
-Notes: first-run guide rows are view-only (no store flag) and teach ↵ / ⌘↵ / capture; swap one for ⌘T when Phase 3 lands. Capture deferrals: suggestion stagger, `/query` width collapse, hint crossfade; recent parents session-only.
-Next: **outline motion** (board L), then the held-key rule.
+Phase 1 is code-complete on branch `phase-1-feel` (2026-12-01). It still needs a hands-on pass, because motion can't be checked from screenshots: zoom, indent/outdent, impossible-indent nudge, reorder, collapse, delete/undo pulse, Find narrowing, toast replace, held ⇥/⌥⌘↑↓, plus the capture panel and the completion ring.
+
+Deferred, with their limits:
+- Capture: suggestion-row stagger, `/query` width collapse, hint crossfade; recent parents last only until Hush quits.
+- Outline: 15 ms collapse stagger and 20 ms zoom-children stagger; keyboard reorder doesn't lift; delete is a simultaneous fade and collapse, not fade-then-collapse.
+- Popover completion has no ring until the Phase 4 popover rework.
+- First-run guide rows teach ↵, ⌘↵ and capture; swap one for ⌘T in Phase 3.
+
+Next: **Phase 2 · Switch**, starting with OPML import.
