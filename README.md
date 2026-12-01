@@ -21,6 +21,7 @@ Capture a thought from anywhere in two keystrokes. Organise it in a keyboard-dri
 - **An outline, not a form.** Unlimited nesting, collapse, zoom into any branch, reorder by keyboard or drag. Everything is undoable.
 - **Done means gone.** Finished tasks strike through and fold away into History, grouped by day and restorable.
 - **Calm by design.** No streaks, points, badges, sounds or notifications. Just a quiet count of what you finished today, if you want it.
+- **Bring your outline.** Import OPML from WorkFlowy, paste indented text or Markdown as structure, export to Markdown, OPML or text.
 - **Yours, on your Mac.** One SQLite file in `~/Library/Application Support/Hush`. No account, no network, no analytics.
 
 ## Screenshots
@@ -68,7 +69,7 @@ Hush shows up as a small circle in the menu bar. Turn on **Launch at login** in 
 |---|---|
 | **Anywhere** | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>Space</kbd> capture (rebindable in Settings) |
 | **Capture** | <kbd>↵</kbd> save · <kbd>⌥</kbd><kbd>↵</kbd> save and keep open · <kbd>⇥</kbd> note and parent · `/name` file under a project · <kbd>esc</kbd> dismiss |
-| **Outline** | <kbd>↑</kbd><kbd>↓</kbd> select · <kbd>↵</kbd> new task · <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> indent / outdent · <kbd>⌘</kbd><kbd>↵</kbd> complete · <kbd>⌘</kbd><kbd>.</kbd> collapse · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>⌘</kbd><kbd>]</kbd> / <kbd>⌘</kbd><kbd>[</kbd> zoom · <kbd>⌘</kbd><kbd>⌫</kbd> delete |
+| **Outline** | <kbd>↑</kbd><kbd>↓</kbd> select · <kbd>↵</kbd> new task · <kbd>⇥</kbd> / <kbd>⇧</kbd><kbd>⇥</kbd> indent / outdent · <kbd>⌘</kbd><kbd>↵</kbd> complete · <kbd>⌘</kbd><kbd>.</kbd> collapse (<kbd>⌥</kbd> for the whole level) · <kbd>⌥</kbd><kbd>⌘</kbd><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>⌫</kbd> at start merges up · <kbd>⌘</kbd><kbd>]</kbd> / <kbd>⌘</kbd><kbd>[</kbd> zoom · <kbd>⌘</kbd><kbd>⌫</kbd> delete · <kbd>⌘</kbd><kbd>C</kbd> / <kbd>⌘</kbd><kbd>V</kbd> copy / paste as outline · <kbd>⇧</kbd><kbd>⌘</kbd><kbd>E</kbd> export |
 | **Views** | <kbd>⌘</kbd><kbd>O</kbd> outline · <kbd>⌘</kbd><kbd>F</kbd> find · <kbd>⌘</kbd><kbd>Y</kbd> history · <kbd>⌘</kbd><kbd>D</kbd> today · <kbd>⌘</kbd><kbd>⇧</kbd><kbd>F</kbd> focus · <kbd>⌘</kbd><kbd>/</kbd> all shortcuts |
 | **Everywhere** | <kbd>⌘</kbd><kbd>Z</kbd> undo · <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd> redo |
 
@@ -82,6 +83,7 @@ scripts/bundle.sh    # release .app in build/
 
 | Doc | What's in it |
 |---|---|
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version, and what's planned next |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Setup, project layout, debug hooks, PR checklist |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules and the decisions behind them |
 | [docs/CORE-API.md](docs/CORE-API.md) | The `HushCore` persistence API |
