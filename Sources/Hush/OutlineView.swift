@@ -870,7 +870,8 @@ struct ShortcutsSheet: View {
                       ("⌥↵", "Save and keep open"), ("esc", "Dismiss")]),
          ("Outline", [("↑ ↓", "Select"), ("↵", "New task below"), ("⇥ / ⇧⇥", "Indent / outdent"), ("⌘↵", "Complete"),
                       ("⌘.", "Collapse"), ("⌘→", "Expand"), ("⌥⌘↑ ↓", "Move"), ("⌘⌫", "Delete"),
-                      ("⌘] / ⌘[", "Open page / back"), ("⌘Z / ⇧⌘Z", "Undo / redo")]),
+                      ("⌘] / ⌘[", "Open page / back"), ("⌘Z / ⇧⌘Z", "Undo / redo"),
+                      ("⌘C / ⌘V", "Copy / paste as an outline"), ("⇧⌘E", "Export")]),
          ("Page", [("↑", "From the first step into the note"), ("⌥↵", "Turn the line into a step"),
                    ("⇥ / esc", "Back to the steps"), ("⌘↵", "Complete the page")]),
          ("Views", [("⌘F", "Find"), ("⌘Y", "History"), ("⌘D", "Today"), ("⌘⇧F", "Focus"), ("⌘/", "This sheet")])]

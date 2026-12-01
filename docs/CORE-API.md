@@ -30,7 +30,8 @@ Top level (`parentID == nil`) = Inbox + user projects. Quick Capture default: `c
 - `create(title:note:parent:after:) -> TaskItem` (parent nil = top level; `after` = sibling to insert behind, else appended)
 - `update(id, title:, note:) -> TaskItem` (nil = unchanged)
 - `extract(titles, into: parent, note:) -> [TaskItem]` (page ⌥↵: titles appended as `parent`'s last children and its note replaced, one undo step)
-- `importOutline(_ nodes: [DraftNode], into: parent?) -> [TaskID]` (OPML import: appended as last children, one undo step; never rejects text: tags stripped, cut to limits; a done node completes its subtree and is flagged `TaskItem.imported`, so day counts, week counts and History skip it). Parse with `OPML.parse(data) -> [DraftNode]` (throws `.unreadableOutline`)
+- `importOutline(_ nodes: [DraftNode], into: parent?) -> [TaskID]` (OPML import: appended as last children, one undo step; never rejects text: tags stripped, cut to limits; a done node completes its subtree and is flagged `TaskItem.imported`, so day counts, week counts and History skip it). Parse with `OPML.parse(data) -> [DraftNode]` (throws `.unreadableOutline`) or `PlainOutline.parse(text)` (indented text, Markdown lists, `[ ]`/`[x]`). `after:` places the rows right after a sibling (paste).
+- `OutlineExport.text / markdown / opml(nodes, title:)` serialize open `OutlineNode` trees (copy and ⌘⇧E export)
 - `move(id, newParent:, index:)` (index among open siblings; nil = end; into own subtree -> `.invalidMove`)
 - `indent(id)` (-> last child of previous sibling; first child throws `.cannotIndent`), `outdent(id)` (-> right after its parent; top level throws `.cannotOutdent`)
 - `moveUp(id)`, `moveDown(id)` -> Bool (false at the edge)

@@ -58,3 +58,47 @@ private let workflowy = """
     #expect(nodes.first?.task.title == "line one")
     #expect(nodes.first?.task.note.count == TaskStore.maxNoteLength)
 }
+
+@Test func plainTextParsesIndentsMarkersAndCheckboxes() {
+    let md = """
+    - Trip
+      - [x] Flights
+      - Hotel
+    \t\t1. Alfama?
+    * Groceries
+       + milk
+
+    • eggs
+    """
+    let roots = PlainOutline.parse(md)
+    #expect(roots.map(\.title) == ["Trip", "Groceries", "eggs"])
+    #expect(roots[0].children.map(\.title) == ["Flights", "Hotel"])
+    #expect(roots[0].children[0].done && !roots[0].children[1].done)
+    #expect(roots[0].children[1].children.map(\.title) == ["Alfama?"])   // tab-indented under Hotel
+    #expect(roots[1].children.map(\.title) == ["milk"])
+    #expect(PlainOutline.parse("just one line").map(\.title) == ["just one line"])
+}
+
+@Test func pasteLandsRightAfterAnchorAsOneUndo() throws {
+    let s = try TaskStore.inMemory()
+    let a = try s.create(title: "a"), b = try s.create(title: "b")
+    try s.importOutline(PlainOutline.parse("x\n  y\nz"), into: nil, after: a.id)
+    #expect(try s.outline().map(\.task.title) == ["Inbox", "a", "x", "z", "b"])
+    #expect(try s.outline()[2].children.map(\.task.title) == ["y"])
+    try s.undo()
+    #expect(try s.outline().map(\.task.title) == ["Inbox", "a", "b"])
+    _ = b
+}
+
+@Test func exportRoundTrips() throws {
+    let s = try TaskStore.inMemory()
+    try s.importOutline([DraftNode(title: "Q&A <draft>", note: "line 1\nline \"2\"", children: [DraftNode(title: "child")]),
+                         DraftNode(title: "solo")], into: nil)
+    let nodes = Array(try s.outline().dropFirst())
+    #expect(OutlineExport.text(nodes) == "Q&A <draft>\n  child\nsolo\n")
+    #expect(OutlineExport.markdown(nodes) == "- Q&A <draft>\n  line 1\n  line \"2\"\n  - child\n- solo\n")
+    let back = try OPML.parse(Data(OutlineExport.opml(nodes, title: "T").utf8))
+    #expect(back.map(\.title) == ["Q&A <draft>", "solo"])
+    #expect(back[0].note == "line 1\nline \"2\"" && back[0].children.map(\.title) == ["child"])
+    #expect(PlainOutline.parse(OutlineExport.markdown(nodes)).map(\.title).count >= 2)
+}

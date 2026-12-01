@@ -2,6 +2,9 @@ import AppKit
 import HushCore
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
+
+extension NSPasteboard.PasteboardType { static let opml = Self("org.opml.opml") }
 
 enum RowID: Hashable { case task(TaskID), draft }
 enum Editing: Equatable { case task(TaskID), draft }
@@ -669,6 +672,76 @@ final class OutlineModel {
 
     func cancelImport() { pendingImport = nil }
 
+    // MARK: Copy / paste / export structure
+
+    /// ⌘C on a selected row (not editing): its open subtree as indented text plus OPML (notes survive a Hush-to-Hush paste).
+    func copySelection() -> Bool {
+        guard editing == nil, let s = selection, let n = node(s) else { return false }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(OutlineExport.text([n]), forType: .string)
+        pb.setString(OutlineExport.opml([n], title: n.task.title), forType: .opml)
+        return true
+    }
+
+    /// ⌘V: rows land right after the selected (or edited) row as one undo. While editing, a single line pastes as text.
+    func pasteStructure() -> Bool {
+        let pb = NSPasteboard.general
+        let text = pb.string(forType: .string) ?? ""
+        if editing == .draft { return false }
+        if editing != nil, text.split(whereSeparator: \.isNewline).filter({ !$0.allSatisfy(\.isWhitespace) }).count < 2,
+           pb.string(forType: .opml) == nil { return false }
+        let nodes: [DraftNode]
+        if let x = pb.string(forType: .opml) ?? (text.contains("<opml") ? text : nil), let n = try? OPML.parse(Data(x.utf8)) { nodes = n }
+        else { nodes = PlainOutline.parse(text) }
+        guard !nodes.isEmpty else { return false }
+        let anchor: TaskID? = { if case .task(let id) = editing { return id }; return selection }()
+        commitEditing()
+        let parent = anchor == nil ? zoomRoot : anchor.flatMap { node($0)?.task.parentID }   // siblings of the anchor
+        let count = nodes.reduce(0) { $0 + $1.count }
+        withAnimation(layoutAnim) {
+            guard let ids = try? store.importOutline(nodes, into: parent, after: anchor) else { return }
+            reload()
+            if let last = ids.last(where: { node($0) != nil }) { selection = last }
+            if count > 1 { toast = Toast(verb: "Pasted", title: "\(count) tasks") }
+        }
+        return true
+    }
+
+    /// ⌘⇧E: the current zoom (or only the selected task) as Markdown, OPML or text.
+    func exportOutline() {
+        commitEditing()
+        let p = NSSavePanel()
+        let formats: [(String, String)] = [("Markdown", "md"), ("OPML", "opml"), ("Plain text", "txt")]
+        let format = NSPopUpButton(frame: .zero, pullsDown: false)
+        format.addItems(withTitles: formats.map(\.0))
+        let onlySelected = NSButton(checkboxWithTitle: "Only the selected task", target: nil, action: nil)
+        onlySelected.isEnabled = selection.flatMap(node) != nil
+        let box = NSStackView(views: [format, onlySelected])
+        box.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        p.accessoryView = box
+        p.nameFieldStringValue = "\(title).md"
+        p.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        let retype = FormatTarget { [weak p] in
+            let ext = formats[format.indexOfSelectedItem].1
+            p?.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
+            p?.nameFieldStringValue = ((p?.nameFieldStringValue ?? "") as NSString).deletingPathExtension + "." + ext
+        }
+        format.target = retype
+        format.action = #selector(FormatTarget.fire)
+        guard withExtendedLifetime(retype, { p.runModal() == .OK }), let url = p.url else { return }
+        let nodes = onlySelected.state == .on ? selection.flatMap(node).map { [$0] } ?? [] : zoomNodes
+        let out: String
+        switch formats[format.indexOfSelectedItem].1 {
+        case "opml": out = OutlineExport.opml(nodes, title: title)
+        case "txt": out = OutlineExport.text(nodes)
+        default: out = OutlineExport.markdown(nodes)
+        }
+        do { try out.write(to: url, atomically: true, encoding: .utf8) }
+        catch { toast = Toast(verb: "Couldn't export", title: error.localizedDescription, undoable: false); return }
+        toast = Toast(verb: "Exported", title: url.lastPathComponent, undoable: false)
+    }
+
     func dismissToast(_ id: UUID) { if toast?.id == id { toast = nil } }
 
     // MARK: Undo / redo (Core owns the stack; we reselect what it touched)
@@ -913,6 +986,9 @@ final class OutlineModel {
         }
         if focus != nil { return handleFocus(k) }
         if k.code == 44 && k.cmd { commitEditing(); showShortcuts = true; return true }       // ⌘/
+        if k.code == 14 && k.cmd && k.shift { exportOutline(); return true }                    // ⌘⇧E
+        if k.code == 8 && k.cmd && !k.shift && !k.opt && !noteFocused && !findActive { return copySelection() }   // ⌘C
+        if k.code == 9 && k.cmd && !k.shift && !k.opt && !noteFocused && !findActive { return pasteStructure() }  // ⌘V
         if k.code == 3 && k.cmd && k.shift { toggleFocus(); return true }                       // ⌘⇧F
         if k.code == 3 && k.cmd { focusFind(); return true }                                    // ⌘F
         if noteFocused { return handleNote(k) }
@@ -965,4 +1041,11 @@ final class OutlineModel {
             return true
         }
     }
+}
+
+/// Target-action shim for the export panel's format popup.
+final class FormatTarget: NSObject {
+    let f: () -> Void
+    init(_ f: @escaping () -> Void) { self.f = f }
+    @objc func fire() { f() }
 }

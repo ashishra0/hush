@@ -170,11 +170,11 @@ public final class TaskStore: Sendable {
         }
     }
 
-    /// Import: `nodes` become `parent`'s last children (nil = top level), as one undo step. Never rejects text:
+    /// Import / paste: `nodes` become `parent`'s children (nil = top level), right after `after` or last, as one undo step. Never rejects text:
     /// tags are stripped, newlines become spaces, long titles and notes are cut to the limits. A done node completes its subtree
     /// and is flagged `imported`, so it never counts toward any day or shows in History.
     @discardableResult
-    public func importOutline(_ nodes: [DraftNode], into parent: TaskID?) throws -> [TaskID] {
+    public func importOutline(_ nodes: [DraftNode], into parent: TaskID?, after: TaskID? = nil) throws -> [TaskID] {
         let ts = now().timeIntervalSince1970
         return try record { db in
             if let p = parent { try db.requireOpen(p.raw) }
@@ -187,12 +187,23 @@ public final class TaskStore: Sendable {
                 return id
             }
             let start = try db.openChildren(of: parent?.raw).count
-            return try nodes.enumerated().map { i, n in TaskID(try insert(n, under: parent?.raw, at: start + i, done: false)) }
+            let ids = try nodes.enumerated().map { i, n in try insert(n, under: parent?.raw, at: start + i, done: false) }
+            if let a = after {   // move the new open rows up to sit right after `after`
+                let fresh = Set(ids)
+                var sibs = try db.openChildren(of: parent?.raw)
+                let moved = sibs.filter(fresh.contains)
+                sibs.removeAll(where: fresh.contains)
+                guard let i = sibs.firstIndex(of: a.raw) else { throw HushError.invalidMove }
+                sibs.insert(contentsOf: moved, at: i + 1)
+                try db.setOrder(parent: parent?.raw, ids: sibs)
+            }
+            return ids.map(TaskID.init)
         }
     }
 
     public static func importedTitle(_ raw: String) -> String {
-        let t = raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        // Only inline formatting tags (WorkFlowy writes <b>, <i>, <span class=…>…); "<draft>" or "a < b" stay as typed.
+        let t = raw.replacingOccurrences(of: #"(?i)</?(b|i|u|s|em|strong|span|a|br|mark|code)(\s[^>]*)?/?>"#, with: "", options: .regularExpression)
             .components(separatedBy: .newlines).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "Untitled" : String(t.prefix(maxTitleLength))
