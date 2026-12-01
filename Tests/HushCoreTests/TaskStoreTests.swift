@@ -462,3 +462,29 @@ private func nyDate(_ m: Int, _ d: Int, _ h: Int, _ min: Int = 0) -> Date {
     #expect(try s.task(p.id).note == "why\nstep one\nmore")
     #expect(throws: HushError.emptyTitle) { try s.extract(["  "], into: p.id, note: "") }
 }
+
+@Test func mergeJoinsTextAndReparentsChildren() throws {
+    let (s, _) = try make()
+    let a = try s.create(title: "Buy"), b = try s.create(title: "milk")
+    let b1 = try s.create(title: "b1", parent: b.id), c = try s.create(title: "c")
+    try s.update(a.id, note: "n1"); try s.update(b.id, note: "n2")
+    try s.merge(b.id, into: a.id)
+    #expect(try titles(s) == ["Inbox", "Buymilk", "c"])   // joins at the caret, like WorkFlowy
+    #expect(try s.task(a.id).note == "n1\nn2")
+    #expect(try s.outline()[1].children.map(\.task.title) == ["b1"])
+    try s.undo()
+    #expect(try titles(s) == ["Inbox", "Buy", "milk", "c"])
+    #expect(try s.outline()[2].children.map(\.task.title) == ["b1"])
+    _ = (b1, c)
+}
+
+@Test func mergeIntoParentKeepsSlotAndUsesEditedText() throws {
+    let (s, _) = try make()
+    let p = try s.create(title: "P"), x = try s.create(title: "x", parent: p.id)
+    let y = try s.create(title: "y", parent: p.id)
+    _ = try s.create(title: "x1", parent: x.id)
+    try s.merge(x.id, into: p.id, title: "")      // the row was emptied before ⌫
+    #expect(try s.task(p.id).title == "P")
+    #expect(try s.outline()[1].children.map(\.task.title) == ["x1", "y"])
+    #expect(throws: HushError.inboxProtected) { try s.merge(y.id, into: try s.inbox().id) }
+}

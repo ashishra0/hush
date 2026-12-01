@@ -333,6 +333,32 @@ public final class TaskStore: Sendable {
         }
     }
 
+    /// ⌫ at the start of a row: `id`'s text (or `title`, the unsaved edit) is appended to `target`, notes join with a
+    /// newline, `id`'s children move under `target` (into `id`'s slot when `target` is its parent, else last), and `id`
+    /// goes away. One undo step. Throws `.titleTooLong` / `.noteTooLong` rather than cutting text.
+    @discardableResult
+    public func merge(_ id: TaskID, into target: TaskID, title: String? = nil) throws -> TaskItem {
+        let ts = now().timeIntervalSince1970
+        return try record { db in
+            let t = try db.task(id.raw), a = try db.task(target.raw)
+            if t.isInbox || a.isInbox { throw HushError.inboxProtected }
+            try db.requireOpen(id.raw); try db.requireOpen(target.raw)
+            if try db.subtree(of: id.raw).contains(target.raw) { throw HushError.invalidMove }
+            let joined = a.title + (title ?? t.title).components(separatedBy: .newlines).joined(separator: " ")
+            if joined.count > Self.maxTitleLength { throw HushError.titleTooLong }
+            let note = try Self.checkedNote([a.note, t.note].filter { !$0.isEmpty }.joined(separator: "\n"))
+            try db.execute(sql: "UPDATE task SET title = ?, note = ? WHERE id = ?", arguments: [joined, note, target.raw])
+            let kids = try db.openChildren(of: id.raw)
+            var sibs = try db.openChildren(of: target.raw)
+            if let i = sibs.firstIndex(of: id.raw) { sibs.replaceSubrange(i...i, with: kids) } else { sibs += kids }
+            try db.execute(sql: "UPDATE task SET parentId = ? WHERE parentId = ? AND completedAt IS NOT NULL", arguments: [target.raw, id.raw])
+            try db.execute(sql: "UPDATE task SET deletedAt = ? WHERE id = ?", arguments: [ts, id.raw])
+            try db.setOrder(parent: target.raw, ids: sibs)
+            try db.setOrder(parent: t.parentID?.raw, ids: try db.openChildren(of: t.parentID?.raw))
+            return try db.task(target.raw)
+        }
+    }
+
     public func undoDelete(_ r: DeletionReceipt) throws {
         try db.write { db in
             undoLog.clear()  // not on the undo stack (D21 / receipt API)

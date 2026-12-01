@@ -490,7 +490,9 @@ struct RowView: View {
 
     @ViewBuilder private var chevron: some View {
         if let t = row.task, row.childCount > 0, anim == nil, !lifted {
-            Button { model.toggleCollapse(t.id) } label: {
+            Button {
+                NSEvent.modifierFlags.contains(.option) ? model.toggleCollapseLevel(t.id) : model.toggleCollapse(t.id)
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.geist(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(t.collapsed ? 0 : 90))
@@ -869,7 +871,7 @@ struct ShortcutsSheet: View {
         [("Capture", [(HotKey.shared.display, "Capture from anywhere"), ("↵", "Save to Inbox"), ("⇥", "Details"),
                       ("⌥↵", "Save and keep open"), ("esc", "Dismiss")]),
          ("Outline", [("↑ ↓", "Select"), ("↵", "New task below"), ("⇥ / ⇧⇥", "Indent / outdent"), ("⌘↵", "Complete"),
-                      ("⌘.", "Collapse"), ("⌘→", "Expand"), ("⌥⌘↑ ↓", "Move"), ("⌘⌫", "Delete"),
+                      ("⌘.", "Collapse"), ("⌥⌘.", "Collapse the whole level"), ("⌘→", "Expand"), ("⌫ at start", "Merge into the row above"), ("⌥⌘↑ ↓", "Move"), ("⌘⌫", "Delete"),
                       ("⌘] / ⌘[", "Open page / back"), ("⌘Z / ⇧⌘Z", "Undo / redo"),
                       ("⌘C / ⌘V", "Copy / paste as an outline"), ("⇧⌘E", "Export")]),
          ("Page", [("↑", "From the first step into the note"), ("⌥↵", "Turn the line into a step"),
@@ -966,7 +968,8 @@ struct EditField: NSViewRepresentable {
             w.makeFirstResponder(f)
             guard let ed = f.currentEditor() as? NSTextView else { return }
             ed.insertionPointColor = Theme.nsAccent
-            let end = model.editCaretAtStart ? 0 : (f.stringValue as NSString).length
+            let len = (f.stringValue as NSString).length
+            let end = min(model.editCaret ?? len, len)
             ed.setSelectedRange(NSRange(location: end, length: 0))
             if let p = model.pendingInsert {
                 ed.insertText(p, replacementRange: ed.selectedRange())
@@ -1000,6 +1003,8 @@ struct EditField: NSViewRepresentable {
             case #selector(NSResponder.insertNewline(_:)): model.splitEditing(caret: textView.selectedRange().location)
             case #selector(NSResponder.insertTab(_:)): model.indentCurrent()
             case #selector(NSResponder.insertBacktab(_:)): model.outdentCurrent()
+            case #selector(NSResponder.deleteBackward(_:)) where textView.selectedRange() == NSRange(location: 0, length: 0):
+                model.mergeUp()
             case #selector(NSResponder.cancelOperation(_:)): model.commitEditing()
             case #selector(NSResponder.moveUp(_:)): model.moveSelection(-1)
             case #selector(NSResponder.moveDown(_:)): model.moveSelection(1)

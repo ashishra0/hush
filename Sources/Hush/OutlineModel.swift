@@ -106,7 +106,8 @@ final class OutlineModel {
     private(set) var editing: Editing?
     var editText = ""
     private(set) var draft: Draft?
-    var editCaretAtStart = false
+    /// Caret offset for the row about to be edited; nil = end.
+    var editCaret: Int?
     var pendingInsert: String?
     private(set) var ghosts: [Ghost] = []
     private(set) var toast: Toast?
@@ -302,13 +303,13 @@ final class OutlineModel {
         selection = id
     }
 
-    func beginEdit(_ id: TaskID, caretAtStart: Bool = false, insert: String? = nil) {
+    func beginEdit(_ id: TaskID, caretAtStart: Bool = false, caret: Int? = nil, insert: String? = nil) {
         guard let t = node(id)?.task, !t.isInbox else { selection = id; return }
         if editing != .task(id) { commitEditing() }
         selection = id
         editing = .task(id)
         editText = t.title
-        editCaretAtStart = caretAtStart
+        editCaret = caretAtStart ? 0 : caret
         pendingInsert = insert
     }
 
@@ -352,7 +353,7 @@ final class OutlineModel {
         draft = Draft(parent: parent, after: after)
         editing = .draft
         editText = ""
-        editCaretAtStart = false
+        editCaret = nil
         pendingInsert = nil
         selection = nil
     }
@@ -446,9 +447,51 @@ final class OutlineModel {
         guard siblings(of: id)?.parent != zoomRoot, mutate(id, { try store.outdent(id) }) else { bump(id, -3); return }
     }
 
+    /// ⌥⌘↑↓: swap with the neighbouring sibling; at the edge, cross into the parent's neighbour (last child going up,
+    /// first child going down) like WorkFlowy. Never leaves the current zoom.
     func reorder(_ up: Bool) {
         guard let id = current else { return }
-        mutate(id) { _ = up ? try store.moveUp(id) : try store.moveDown(id) }
+        mutate(id) {
+            if try up ? store.moveUp(id) : store.moveDown(id) { return }
+            guard let p = siblings(of: id)?.parent, p != zoomRoot, let aunts = siblings(of: p)?.list,
+                  let i = aunts.firstIndex(where: { $0.id == p }), aunts.indices.contains(up ? i - 1 : i + 1)
+            else { throw HushError.invalidMove }
+            let dest = aunts[up ? i - 1 : i + 1]
+            try store.move(id, newParent: dest.id, index: up ? dest.children.count : 0)
+            if dest.task.collapsed { try store.setCollapsed(dest.id, false) }
+        }
+    }
+
+    /// ⌫ at the start of the edited row: its text joins the row above at the caret, its children follow, one undo.
+    func mergeUp() {
+        guard case .task(let id) = editing, !isFinding else { return }
+        let rows = navRows
+        guard let i = rows.firstIndex(where: { $0.id == .task(id) }), i > 0, let above = rows[i - 1].task, !above.isInbox
+        else { bump(id, -3); return }
+        let seam = (above.title as NSString).length
+        let text = editText
+        editing = nil                                  // the merge saves the edited text itself
+        var ok = false
+        withAnimation(layoutAnim) {
+            ok = (try? store.merge(id, into: above.id, title: text)) != nil
+            reload()
+        }
+        if ok { beginEdit(above.id, caret: seam) } else { beginEdit(id, caretAtStart: true); bump(id, -3) }
+    }
+
+    /// ⌥⌘. or ⌥-click a chevron: collapse (or expand) every sibling that has children, following the row's own state.
+    func toggleCollapseLevel(_ id: TaskID? = nil) {
+        guard let id = id ?? current, let n = node(id), let sibs = siblings(of: id)?.list else { return }
+        let parents = sibs.filter { !$0.children.isEmpty }
+        guard !parents.isEmpty else { return }
+        let collapse = n.children.isEmpty ? !parents.allSatisfy(\.task.collapsed) : !n.task.collapsed
+        commitEditing()
+        if collapse, let s = selection, let anc = realRows.first(where: { $0.id == .task(s) })?.ancestors,
+           let hidden = parents.first(where: { anc.contains($0.id) }) { selection = hidden.id }
+        withAnimation(layoutAnim) {
+            for p in parents where p.task.collapsed != collapse { try? store.setCollapsed(p.id, collapse) }
+            reload()
+        }
     }
 
     func toggleCollapse(_ id: TaskID? = nil, expandOnly: Bool = false) {
@@ -1020,8 +1063,8 @@ final class OutlineModel {
                 focusNote(); return true                                   // ↑ from the first step: into the note
             }
             moveSelection(k.code == 126 ? -1 : 1); return true
-        case 47 where k.cmd:                          // ⌘.
-            toggleCollapse(); return true
+        case 47 where k.cmd:                          // ⌘. / ⌥⌘. (whole level)
+            k.opt ? toggleCollapseLevel() : toggleCollapse(); return true
         case 124 where k.cmd && !k.opt && !isEditing: // ⌘→
             toggleCollapse(selection, expandOnly: true); return true
         case 51 where k.cmd && !isEditing:            // ⌘⌫

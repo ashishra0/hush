@@ -76,9 +76,9 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
 - [x] Import OPML (titles, `_note`, `_complete` → History) with a preview sheet and one undo; drop a file on the window or use Settings › Import.
 - [x] Paste indented text, Markdown lists or WorkFlowy copies as structure; ⌘C copies as indented text plus OPML.
 - [x] Export (⌘⇧E): Markdown, OPML or text; scope = current zoom or selection.
-- [ ] ⌫ at the start of a row merges it into the row above (children re-parent).
-- [ ] ⌥⌘↑↓ crosses parent boundaries.
-- [ ] Collapse or expand all at a level (⌥⌘. or ⌥-click a chevron).
+- [x] ⌫ at the start of a row merges it into the row above (children re-parent).
+- [x] ⌥⌘↑↓ crosses parent boundaries.
+- [x] Collapse or expand all at a level (⌥⌘. or ⌥-click a chevron).
 - [ ] Multi-select (⇧↑↓, ⇧-click; one parent level); all commands apply; "N selected" pill.
 - [ ] ⌘K jump to anything (fuzzy title and path; recents when empty; ↵ reveal, ⌘↵ zoom).
 - [ ] ⌘⇧M Move to… (↵ top, ⌥↵ bottom; toast with ⌘↵ Go there).
@@ -117,4 +117,4 @@ Deferred, with their limits:
 - Popover completion has no ring until the Phase 4 popover rework.
 - First-run guide rows teach ↵, ⌘↵ and capture; swap one for ⌘T in Phase 3.
 
-Phase 2 in progress on `phase-2-switch`: OPML import done (test hook `HUSH_IMPORT=<file.opml>`). Imported done items are flagged (`imported`, migration `v2-imported`) and skipped by day counts, week counts and History; use their real completion dates if a file ever carries them. Paste (⌘V: indented text, Markdown, `[x]`, OPML), copy (⌘C: text + OPML) and export (⌘⇧E: Markdown/OPML/text, zoom or selected task) done; export covers open tasks only until Show done (Phase 4). Next: ⌫ merge, ⌥⌘↑↓ across parents, collapse all at a level.
+Phase 2 in progress on `phase-2-switch`: OPML import done (test hook `HUSH_IMPORT=<file.opml>`). Imported done items are flagged (`imported`, migration `v2-imported`) and skipped by day counts, week counts and History; use their real completion dates if a file ever carries them. Paste (⌘V: indented text, Markdown, `[x]`, OPML), copy (⌘C: text + OPML) and export (⌘⇧E: Markdown/OPML/text, zoom or selected task) done; export covers open tasks only until Show done (Phase 4). ⌫ merge (`TaskStore.merge`), ⌥⌘↑↓ across parents (stays inside the zoom) and ⌥⌘. / ⌥-click level collapse (siblings of the row) done. Next: multi-select, ⌘K, ⌘⇧M.
