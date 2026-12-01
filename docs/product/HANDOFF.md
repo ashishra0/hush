@@ -73,7 +73,7 @@ Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Each phase ships on it
 - [x] Held-key rule: animations go instant after the 2nd key repeat.
 
 ### Phase 2 · Switch (no schema change)
-- [ ] Import OPML (titles, `_note`, `_complete` → History) with a preview sheet and one undo; drop a file on the window or use Settings › Import.
+- [x] Import OPML (titles, `_note`, `_complete` → History) with a preview sheet and one undo; drop a file on the window or use Settings › Import.
 - [ ] Paste indented text, Markdown lists or WorkFlowy copies as structure; ⌘C copies as indented text plus OPML.
 - [ ] Export (⌘⇧E): Markdown, OPML or text; scope = current zoom or selection.
 - [ ] ⌫ at the start of a row merges it into the row above (children re-parent).
@@ -117,4 +117,4 @@ Deferred, with their limits:
 - Popover completion has no ring until the Phase 4 popover rework.
 - First-run guide rows teach ↵, ⌘↵ and capture; swap one for ⌘T in Phase 3.
 
-Next: **Phase 2 · Switch**, starting with OPML import.
+Phase 2 in progress on `phase-2-switch`: OPML import done (test hook `HUSH_IMPORT=<file.opml>`). Open question: imported done items get completedAt = import time, so they count toward today. Next: paste/copy structure, export.

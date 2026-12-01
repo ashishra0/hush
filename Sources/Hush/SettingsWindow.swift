@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import HushCore
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Esc and ⌘W close, consistently across Hush windows.
 final class KeyedWindow: NSWindow {
@@ -18,6 +19,8 @@ final class KeyedWindow: NSWindow {
 @MainActor
 final class SettingsWindowController {
     static let shared = SettingsWindowController()
+    /// Set by the app delegate: hands a chosen OPML file to the outline's import preview.
+    var onImport: (URL) -> Void = { _ in }
     private var window: NSWindow?
     private let model = SettingsModel()
 
@@ -88,6 +91,14 @@ final class SettingsModel {
         appearance = a
         UserDefaults.standard.set(a, forKey: SettingsWindowController.appearanceKey)
         SettingsWindowController.applyStoredAppearance()
+    }
+
+    func chooseImport() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [UTType(filenameExtension: "opml") ?? .xml, .xml]
+        p.message = "Choose an OPML outline (WorkFlowy: Export › OPML)"
+        guard p.runModal() == .OK, let url = p.url else { return }
+        SettingsWindowController.shared.onImport(url)
     }
 
     func showInFinder() {
@@ -190,6 +201,15 @@ struct SettingsView: View {
             divider
             row("Show today's progress in the toolbar", "A few marks and a count, next to Find") {
                 AccentSwitch(isOn: $model.showMomentum)
+            }
+            divider
+            row("Bring in an outline", "OPML from WorkFlowy or another outliner. You'll see a preview first.") {
+                Button(action: model.chooseImport) {
+                    Text("Import…").font(.geist(size: 13)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, Theme.s3).frame(height: 28)
+                        .background(Theme.surfaceSunk, in: RoundedRectangle(cornerRadius: Theme.rRow))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.rRow).strokeBorder(Theme.hairline, lineWidth: 1))
+                }.buttonStyle(.plain)
             }
             divider
             HStack(alignment: .center) {

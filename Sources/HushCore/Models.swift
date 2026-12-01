@@ -119,6 +119,7 @@ public enum HushError: Error, Equatable, Sendable {
     case noteTooLong         // > 10,000 characters
     case invalidMove         // into itself/descendant, or index/parent invalid
     case applicationSupportUnavailable
+    case unreadableOutline   // import file is not OPML
 }
 
 /// Cancels its observation on `cancel()` or deinit.

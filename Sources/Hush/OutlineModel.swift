@@ -55,7 +55,15 @@ struct Ghost: Identifiable {
     var duration: Double { reduceMotion ? 520 : foldStart + 120 }
 }
 
-struct Toast: Identifiable { let id = UUID(); var verb = "Done"; let title: String }
+struct Toast: Identifiable { let id = UUID(); var verb = "Done"; let title: String; var undoable = true }
+
+/// A parsed outline waiting for the preview sheet's confirmation.
+struct PendingImport {
+    let name: String
+    let nodes: [DraftNode]
+    var count: Int { nodes.reduce(0) { $0 + $1.count } }
+    var done: Int { nodes.reduce(0) { $0 + $1.doneCount() } }
+}
 
 /// 3 px refusal nudge (impossible indent/outdent).
 struct Nudge: Equatable { let id: TaskID; let dx: CGFloat }
@@ -107,6 +115,7 @@ final class OutlineModel {
     @ObservationIgnored private var preFindSelection: TaskID?
     private(set) var focus: FocusSession?
     var showShortcuts = false
+    private(set) var pendingImport: PendingImport?
     private(set) var todayCount = 0
     private(set) var nudge: Nudge?
     private(set) var pulse: Pulse?
@@ -634,6 +643,32 @@ final class OutlineModel {
         return true
     }
 
+    // MARK: Import
+
+    /// Drop on the window or Settings › Import: parse, then preview. Nothing changes until ↵.
+    func importFile(_ url: URL) {
+        commitEditing()
+        guard let data = try? Data(contentsOf: url), let nodes = try? OPML.parse(data), !nodes.isEmpty else {
+            toast = Toast(verb: "Couldn't import", title: "\(url.lastPathComponent) isn't an OPML outline", undoable: false)
+            return
+        }
+        pendingImport = PendingImport(name: url.lastPathComponent, nodes: nodes)
+    }
+
+    /// Into the current zoom (Home = top level), as one undo step.
+    func confirmImport() {
+        guard let p = pendingImport else { return }
+        pendingImport = nil
+        guard let ids = try? store.importOutline(p.nodes, into: zoomRoot) else { return }
+        withAnimation(layoutAnim) {
+            reload()
+            if let first = ids.first(where: { node($0) != nil }) { selection = first }
+            toast = Toast(verb: "Imported", title: "\(p.count) \(p.count == 1 ? "task" : "tasks")")
+        }
+    }
+
+    func cancelImport() { pendingImport = nil }
+
     func dismissToast(_ id: UUID) { if toast?.id == id { toast = nil } }
 
     // MARK: Undo / redo (Core owns the stack; we reselect what it touched)
@@ -871,6 +906,10 @@ final class OutlineModel {
         if showShortcuts {                            // ⌘/ sheet: Esc or ⌘/ closes, nothing else leaks through
             if k.code == 53 || (k.code == 44 && k.cmd) { showShortcuts = false }
             return !k.cmd
+        }
+        if pendingImport != nil {                     // import preview: ↵ imports, Esc cancels, nothing leaks through
+            if k.code == 53 { cancelImport() } else if k.code == 36 || k.code == 76 { confirmImport() }
+            return true
         }
         if focus != nil { return handleFocus(k) }
         if k.code == 44 && k.cmd { commitEditing(); showShortcuts = true; return true }       // ⌘/

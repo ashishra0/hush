@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         outline = OutlineWindowController(store: store)
         popoverModel.onSettings = { [weak self] in self?.popover.performClose(nil); SettingsWindowController.shared.show() }
         ClosureCard.onHistory = { [weak self] in self?.openHistory() }
+        SettingsWindowController.shared.onImport = { [weak self] url in self?.outline.importFile(url) }
         popoverModel.onOpenOutline = { [weak self] in self?.popover.performClose(nil); self?.outline.show() }
         HistoryWindowController.shared.onHome = { [weak self] in self?.outline.show() }
         menuBarSub = store.observeMenuBar(limit: 5) { [popoverModel, store = store!] snap in
@@ -70,11 +71,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Test hook: `HUSH_OPEN=outline,settings,history,closure,capture,popover[,reflection,focus,page,shortcuts]`
-    /// (HUSH_OPEN_OUTLINE=1 still works). Light/dark: launch with `-appearance light|dark` (argument domain, not persisted).
+    /// (HUSH_OPEN_OUTLINE=1 still works; HUSH_IMPORT=<file.opml> opens the import preview). Light/dark: launch with `-appearance light|dark` (argument domain, not persisted).
     private func openFromEnvironment() {
         let env = ProcessInfo.processInfo.environment
         var tokens = (env["HUSH_OPEN"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         if env["HUSH_OPEN_OUTLINE"] == "1" { tokens.append("outline") }
+        if let path = env["HUSH_IMPORT"] { outline.importFile(URL(fileURLWithPath: path)) }   // opens the import preview
         for t in tokens {
             switch t {
             case "outline": outline.show()

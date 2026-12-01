@@ -55,6 +55,12 @@ final class OutlineWindowController: NSObject {
         w.makeKeyAndOrderFront(nil)
     }
 
+    /// Settings › Import: bring the outline forward and preview the file there.
+    func importFile(_ url: URL) {
+        show()
+        model?.importFile(url)
+    }
+
     /// Test hook for HUSH_OPEN=focus|page|shortcuts.
     func showDebug(_ token: String) {
         show()

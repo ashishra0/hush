@@ -1,0 +1,57 @@
+import Foundation
+import Testing
+@testable import HushCore
+
+private let workflowy = """
+<?xml version="1.0"?>
+<opml version="2.0"><head><title>x</title></head><body>
+  <outline text="Work" _note="Q4 things">
+    <outline text="Ship &lt;b&gt;v1.2&lt;/b&gt;" _complete="true"><outline text="Notes"/></outline>
+    <outline text=""><outline text="Orphan"/></outline>
+    <outline text="Plan"/>
+  </outline>
+  <outline text="Home"/>
+</body></opml>
+"""
+
+@Test func opmlParsesTitlesNotesDoneAndLiftsBlankRows() throws {
+    let roots = try OPML.parse(Data(workflowy.utf8))
+    #expect(roots.map(\.title) == ["Work", "Home"])
+    let work = roots[0]
+    #expect(work.note == "Q4 things")
+    #expect(work.children.map(\.title) == ["Ship <b>v1.2</b>", "Orphan", "Plan"])
+    #expect(work.children[0].done && !work.children[2].done)
+    #expect(roots.reduce(0) { $0 + $1.count } == 6)
+    #expect(roots.reduce(0) { $0 + $1.doneCount() } == 2)   // the done parent carries its child
+}
+
+@Test func opmlRejectsNonOPML() {
+    #expect(throws: HushError.unreadableOutline) { try OPML.parse(Data("<html><body/></html>".utf8)) }
+    #expect(throws: HushError.unreadableOutline) { try OPML.parse(Data("not xml".utf8)) }
+}
+
+@Test func importIsOneUndoStepAndCompletesDoneSubtrees() throws {
+    let s = try TaskStore.inMemory()
+    let existing = try s.create(title: "Existing")
+    let ids = try s.importOutline(try OPML.parse(Data(workflowy.utf8)), into: nil)
+    #expect(ids.count == 2)
+    #expect(try s.outline().map(\.task.title) == ["Inbox", "Existing", "Work", "Home"])
+    let work = try s.outline().first { $0.task.title == "Work" }!
+    #expect(work.task.note == "Q4 things")
+    #expect(work.children.map(\.task.title) == ["Orphan", "Plan"])          // done rows leave the outline
+    #expect(try s.history().flatMap(\.entries).map(\.task.title).sorted() == ["Notes", "Ship v1.2"])
+    try s.undo()
+    #expect(try s.outline().map(\.task.title) == ["Inbox", "Existing"])
+    #expect(try s.history().isEmpty)
+    _ = existing
+}
+
+@Test func importNeverRejectsText() throws {
+    let s = try TaskStore.inMemory()
+    let long = String(repeating: "a", count: 900)
+    try s.importOutline([DraftNode(title: " line\none ", note: String(repeating: "n", count: 20_000)), DraftNode(title: long)], into: nil)
+    let nodes = try s.outline().dropFirst()
+    #expect(nodes.map(\.task.title.count) == [8, 500])
+    #expect(nodes.first?.task.title == "line one")
+    #expect(nodes.first?.task.note.count == TaskStore.maxNoteLength)
+}

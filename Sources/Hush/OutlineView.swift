@@ -58,6 +58,13 @@ struct OutlineView: View {
                 hintBar
             }
             if model.showShortcuts { ShortcutsSheet(model: model).transition(.opacity) }
+            if let p = model.pendingImport { ImportSheet(model: model, pending: p).transition(.opacity) }
+        }
+        .animation(.easeOut(duration: Theme.Motion.base), value: model.pendingImport?.name)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first else { return false }
+            model.importFile(url)
+            return true
         }
         .background(Theme.surface)
         .ignoresSafeArea(.container, edges: .top)
@@ -605,10 +612,12 @@ struct ToastView: View {
         HStack(spacing: 12) {
             (Text(toast.verb).fontWeight(.medium) + Text(" · \(toast.title)").foregroundColor(Theme.surface.opacity(0.6)))
                 .lineLimit(1)
-            HStack(spacing: 6) {
-                Text("⌘Z").font(.geist(size: 11)).padding(.horizontal, 5).frame(height: 18)
-                    .background(Theme.surface.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                Text("Undo")
+            if toast.undoable {
+                HStack(spacing: 6) {
+                    Text("⌘Z").font(.geist(size: 11)).padding(.horizontal, 5).frame(height: 18)
+                        .background(Theme.surface.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    Text("Undo")
+                }
             }
         }
         .font(Theme.bodyFont)
@@ -628,7 +637,7 @@ struct ToastView: View {
             }
             model.dismissToast(toast.id)
         }
-        .accessibilityLabel("\(toast.verb), \(toast.title). Press Command Z to undo.")
+        .accessibilityLabel("\(toast.verb), \(toast.title)." + (toast.undoable ? " Press Command Z to undo." : ""))
     }
 }
 
@@ -794,6 +803,63 @@ struct FocusBlock: View {
 }
 
 // MARK: Shortcuts sheet (⌘/)
+
+/// OPML preview: what arrives, where it goes, one undo. ↵ imports, Esc cancels.
+struct ImportSheet: View {
+    let model: OutlineModel
+    let pending: PendingImport
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { model.cancelImport() }
+            VStack(alignment: .leading, spacing: Theme.s4) {
+                Text("Import \(pending.name)").font(.geist(size: 20, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(summary).font(Theme.bodyFont).foregroundStyle(Theme.inkMute)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(pending.nodes.prefix(8).enumerated()), id: \.offset) { _, n in row(n) }
+                    if pending.nodes.count > 8 {
+                        Text("and \(pending.nodes.count - 8) more").font(Theme.captionFont).foregroundStyle(Theme.inkFaint)
+                            .frame(height: Theme.rowHeight)
+                    }
+                }
+                .padding(.horizontal, Theme.s3).padding(.vertical, Theme.s1)
+                .background(Theme.ground, in: RoundedRectangle(cornerRadius: Theme.rRow))
+                HStack(spacing: Theme.s4) {
+                    Spacer()
+                    Button { model.cancelImport() } label: { HStack(spacing: 6) { Keycap(text: "esc"); Text("Cancel") } }
+                    Button { model.confirmImport() } label: { HStack(spacing: 6) { Keycap(text: "↵"); Text("Import").fontWeight(.medium) } }
+                }
+                .buttonStyle(.plain).font(Theme.bodyFont).foregroundStyle(Theme.ink)
+            }
+            .padding(Theme.s6)
+            .frame(width: 480)
+            .background {
+                RoundedRectangle(cornerRadius: Theme.rModal).fill(Theme.surface)
+                    .shadow(color: .black.opacity(0.28), radius: 32, y: 16)
+            }
+            .overlay(RoundedRectangle(cornerRadius: Theme.rModal).strokeBorder(Theme.hairline, lineWidth: 1))
+        }
+    }
+
+    private func row(_ n: DraftNode) -> some View {
+        let color: Color = n.done ? Theme.inkFaint : Theme.ink
+        return HStack(spacing: Theme.s2) {
+            Circle().strokeBorder(Theme.inkFaint, lineWidth: 1.5).frame(width: 14, height: 14)
+            Text(TaskStore.importedTitle(n.title)).font(Theme.rowFont).foregroundStyle(color)
+                .strikethrough(n.done, color: Theme.inkFaint).lineLimit(1)
+            Spacer()
+            if n.count > 1 { Text(String(n.count - 1)).font(Theme.captionFont).foregroundStyle(Theme.inkFaint) }
+        }
+        .frame(height: Theme.rowHeight)
+    }
+
+    private var summary: String {
+        let open = pending.count - pending.done
+        var s = "\(open) open \(open == 1 ? "task" : "tasks")"
+        if pending.done > 0 { s += " and \(pending.done) done (they go to History)" }
+        return s + " into \(model.title). One ⌘Z undoes it."
+    }
+}
 
 struct ShortcutsSheet: View {
     let model: OutlineModel

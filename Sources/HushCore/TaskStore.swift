@@ -166,6 +166,33 @@ public final class TaskStore: Sendable {
         }
     }
 
+    /// Import: `nodes` become `parent`'s last children (nil = top level), as one undo step. Never rejects text:
+    /// tags are stripped, newlines become spaces, long titles and notes are cut to the limits. A done node completes its subtree.
+    @discardableResult
+    public func importOutline(_ nodes: [DraftNode], into parent: TaskID?) throws -> [TaskID] {
+        let ts = now().timeIntervalSince1970
+        return try record { db in
+            if let p = parent { try db.requireOpen(p.raw) }
+            func insert(_ n: DraftNode, under p: Int64?, at pos: Int, done inherited: Bool) throws -> Int64 {
+                let done = inherited || n.done
+                try db.execute(sql: "INSERT INTO task (parentId, position, title, note, createdAt, completedAt) VALUES (?, ?, ?, ?, ?, ?)",
+                               arguments: [p, pos, Self.importedTitle(n.title), String(n.note.prefix(Self.maxNoteLength)), ts, done ? ts : nil])
+                let id = db.lastInsertedRowID
+                for (i, c) in n.children.enumerated() { _ = try insert(c, under: id, at: i, done: done) }
+                return id
+            }
+            let start = try db.openChildren(of: parent?.raw).count
+            return try nodes.enumerated().map { i, n in TaskID(try insert(n, under: parent?.raw, at: start + i, done: false)) }
+        }
+    }
+
+    public static func importedTitle(_ raw: String) -> String {
+        let t = raw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .components(separatedBy: .newlines).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "Untitled" : String(t.prefix(maxTitleLength))
+    }
+
     /// Page ⌥↵: `titles` become `parent`'s last children and its note becomes `note`, as one undo step.
     @discardableResult
     public func extract(_ titles: [String], into parent: TaskID, note: String) throws -> [TaskItem] {
